@@ -965,6 +965,71 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(r.nuevo && r.nuevo.rate === 73 && r.nuevo.kg === 0.13 && r.nuevo.desc === 'PIEZA DE PRUEBA 1' && r.nuevo.sinc === 1, 'la pieza nueva no quedó bien: ' + JSON.stringify(r.nuevo));
       ok(r.viejo.rate === 86 && r.viejo.mat === 'zamac' && r.viejo.desc === 'PIEZA DE PRUEBA 2' && r.viejo.kg === 0.18 && r.viejo.sinc === 1 && r.excel.rate === 33 && r.excel.desc === 'DEL EXCEL' && r.segunda === 0, 'corrección de lo cargado: ' + JSON.stringify(r));
     });
+    await prueba('Gantt: cargar el total y que se reparta solo (sigue en la semana siguiente) + botón ⚖️ + Falta programar', async () => {
+      const r = await A.evaluate(async () => {
+        const w8 = ms => new Promise(res => setTimeout(res, ms));
+        const out = {}; const ant = activeGanttWeekCode; const antes = new Set(Object.keys(ganttWeeksData));
+        const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        const dom = new Date(); dom.setHours(12); dom.setDate(dom.getDate() - dom.getDay() + 21); // domingo dentro de 3 semanas: todos los días son futuros
+        const aux = () => ({ CMA: [0, 0, 0, 0, 0, 0, 0], CMO: [0, 0, 0, 0, 0, 0, 0], ALIS: [0, 0, 0, 0, 0, 0, 0], DESG: [0, 0, 0, 0, 0, 0, 0], LING: [0, 0, 0, 0, 0, 0, 0], LIMP: [0, 0, 0, 0, 0, 0, 0], CPIS: [0, 0, 0, 0, 0, 0, 0] });
+        ganttWeeksData['ZZ-REP'] = { code: 'ZZ-REP', name: 'prueba repartir', startDate: iso(dom), desg05: true, machines: { '200V': { aux: aux(), items: [] } } };
+        activeGanttWeekCode = 'ZZ-REP'; switchTab('gantt'); await w8(400);
+        // 1) la ventana abre sin los valores de ejemplo
+        openGanttAssignModal('200V'); await w8(150);
+        out.limpio = [0, 1, 2, 3, 4, 5, 6].every(i => document.getElementById('ganttDayQty_' + i).value === '0') && document.getElementById('ganttModalTotalQty').value === '' && !!document.getElementById('inoferRepAuto');
+        const p = document.getElementById('ganttModalPart'); p.value = '90275'; p.dispatchEvent(new Event('input', { bubbles: true })); p.dispatchEvent(new Event('change', { bubbles: true }));
+        const t = document.getElementById('ganttModalTotalQty'); t.value = '15000'; t.dispatchEvent(new Event('input', { bubbles: true })); await w8(50);
+        out.previa = document.getElementById('inoferRepPrev').textContent;
+        const cap = inoferRepartirTotal.capDia(), su = inoferSetupDe('200V').total;
+        document.getElementById('ganttAssignForm').requestSubmit(); await w8(500);
+        const md = ganttWeeksData['ZZ-REP'].machines['200V'];
+        const it = md.items.find(i => i.part === '90275');
+        out.dq = it && it.dailyQty.slice(); out.total = it && it.totalQty; out.cmo = md.aux.CMO.slice();
+        out.horas = [1, 2, 3, 4, 5, 6].map(d => it.dailyQty[d] / 105 + (md.aux.CMO[d] || 0) + (md.aux.ALIS[d] || 0));
+        out.cap = cap; out.su = su;
+        const nuevas = Object.keys(ganttWeeksData).filter(c => !antes.has(c) && c !== 'ZZ-REP');
+        out.siguiente = nuevas.map(c => ((ganttWeeksData[c].machines['200V'] || {}).items || []).filter(i => i.part === '90275').reduce((s, i) => s + i.dailyQty.reduce((a, b) => a + b, 0), 0)).reduce((a, b) => a + b, 0);
+        out.nuevas = nuevas;
+        // 2) botón ⚖️ en la grilla: repartir de nuevo 3000 (borra lo que siguió en la semana siguiente)
+        await w8(300);
+        out.boton = !!document.querySelector('.inofer-rep-btn[data-m="200V"]');
+        inoferRepartirTotal.dialogo('200V', md.items.indexOf(it)); await w8(100);
+        out.dlgValor = Number(document.getElementById('inoferRepQty').value);
+        document.getElementById('inoferRepQty').value = '3000'; document.getElementById('inoferRepSi').click(); await w8(400);
+        const it2 = ganttWeeksData['ZZ-REP'].machines['200V'].items.find(i => i.part === '90275');
+        out.re = it2 && it2.dailyQty.reduce((a, b) => a + b, 0);
+        out.reSig = nuevas.map(c => ((ganttWeeksData[c].machines['200V'] || {}).items || []).filter(i => i.part === '90275').reduce((s, i) => s + i.dailyQty.reduce((a, b) => a + b, 0), 0)).reduce((a, b) => a + b, 0);
+        // 3) Falta programar: pedido de la planilla − lo programado desde esta semana
+        const ta = document.getElementById('autoGanttPasteArea'); const taAntes = ta.value;
+        ta.value = '90275\t1,0\t500\t5000\n90247\t0,5\t300\t800';
+        inoferFaltaProgramar.refrescar(true);
+        const L = inoferFaltaProgramar.lista();
+        const f75 = L.find(x => x.k === '90275'), f47 = L.find(x => x.k === '90247');
+        out.falta75 = f75 && f75.falta; out.falta47 = f47 && f47.falta;
+        document.getElementById('gtPend').click(); await w8(200);
+        out.panel = !document.getElementById('inoferPend').classList.contains('pd-cerrado') && /90247/.test(document.getElementById('inoferPendLista').textContent);
+        out.badge = document.getElementById('gtPend').textContent;
+        document.querySelector('.inofer-pend-prog[data-k="90247"]').click(); await w8(250);
+        out.prog = { part: document.getElementById('ganttModalPart').value, tot: document.getElementById('ganttModalTotalQty').value, maq: document.getElementById('ganttModalMachine').value };
+        document.getElementById('ganttAssignForm').requestSubmit(); await w8(500);
+        inoferFaltaProgramar.refrescar(true);
+        out.despues47 = (inoferFaltaProgramar.lista().find(x => x.k === '90247') || { falta: 0 }).falta;
+        document.getElementById('inoferPend').classList.add('pd-cerrado');
+        ta.value = taAntes;
+        delete ganttWeeksData['ZZ-REP']; nuevas.forEach(c => delete ganttWeeksData[c]);
+        Object.keys(ganttWeeksData).filter(c => !antes.has(c)).forEach(c => delete ganttWeeksData[c]);
+        activeGanttWeekCode = ant; try { saveGanttWeeks(); renderGanttView(); } catch (e) { }
+        return out;
+      });
+      ok(r.limpio, 'la ventana sigue trayendo valores de ejemplo');
+      ok(/Quedaría/.test(r.previa), 'sin vista previa del reparto: ' + r.previa);
+      const semana = r.dq.reduce((a, b) => a + b, 0);
+      ok(r.dq[0] === 0 && r.dq[1] > 0 && r.cmo[1] > 0 && r.horas.every(h => h <= r.cap + 0.02), 'reparto de la semana: ' + JSON.stringify(r));
+      ok(r.total === semana && semana < 15000 && semana + r.siguiente === 15000, 'lo que no entra tiene que seguir en la semana siguiente: ' + JSON.stringify({ semana, sig: r.siguiente, total: r.total }));
+      ok(r.boton && r.dlgValor === 15000 && r.re === 3000 && r.reSig === 0, 'botón ⚖️: ' + JSON.stringify({ b: r.boton, v: r.dlgValor, re: r.re, sig: r.reSig }));
+      ok(r.falta75 === 2000 && r.falta47 === 800 && r.panel && /\d/.test(r.badge), 'falta programar: ' + JSON.stringify({ f75: r.falta75, f47: r.falta47, panel: r.panel, badge: r.badge }));
+      ok(r.prog.part === '90247' && r.prog.tot === '800' && ['Z30', 'H50'].includes(r.prog.maq) && r.despues47 === 0, 'programar desde la lista: ' + JSON.stringify(r.prog) + ' después ' + r.despues47);
+    });
     await prueba('Gantt: desgasificado de 30 min y lo programado con 2 h pasa a 0,5 h por unidad', async () => {
       const r = await A.evaluate(async () => {
         const std = inoferStdAux('200V', 'DESG');

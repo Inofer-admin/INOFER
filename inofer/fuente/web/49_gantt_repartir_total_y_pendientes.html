@@ -1,0 +1,481 @@
+  <style>
+    #inoferRepBox { border: 1px solid rgba(16, 185, 129, .35); background: rgba(16, 185, 129, .07); border-radius: .75rem; padding: .55rem .7rem; }
+    #inoferRepBox label { display: flex; align-items: flex-start; gap: .45rem; cursor: pointer; }
+    #inoferRepPrev { margin-top: .35rem; font-size: 11px; color: #a7f3d0; }
+    #inoferRepPrev .rp-av { color: #fcd34d; }
+    .inofer-rep-btn { margin-left: .3rem; border-radius: .35rem; border: 1px solid rgba(16, 185, 129, .45); padding: 0 .3rem; font-size: 11px; line-height: 1.3; background: rgba(16, 185, 129, .12); cursor: pointer; }
+    .inofer-rep-btn:hover { background: rgba(16, 185, 129, .3); }
+    #inoferRepDlg, #inoferPend { font-size: 12px; color: #e2e8f0; }
+    #inoferRepDlg { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; background: rgba(2, 6, 23, .7); padding: 1rem; }
+    #inoferRepDlg .rd-c { width: min(420px, 100%); border: 1px solid #334155; border-radius: 1rem; background: #0f172a; padding: 1rem; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, .8); }
+    #inoferRepDlg input[type=number] { width: 100%; border-radius: .6rem; border: 1px solid #334155; background: #020617; padding: .5rem .6rem; font-size: 14px; font-weight: 800; color: #fff; }
+    .rd-b { border-radius: .6rem; border: 1px solid #334155; background: #1e293b; padding: .45rem .8rem; font-weight: 700; cursor: pointer; }
+    .rd-b.rd-p { background: #10b981; border-color: #10b981; color: #022c22; }
+    #inoferPend { position: fixed; right: .5rem; top: 4.5rem; bottom: .5rem; z-index: 45; width: min(390px, calc(100vw - 1rem)); display: flex; flex-direction: column; border: 1px solid #334155; border-radius: 1rem; background: #0b1222; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, .8); }
+    #inoferPend.pd-cerrado { display: none; }
+    #inoferPend .pd-h { padding: .7rem .8rem .5rem; border-bottom: 1px solid #1e293b; }
+    #inoferPend .pd-l { flex: 1 1 auto; overflow-y: auto; padding: .4rem .5rem .8rem; }
+    #inoferPend .pd-it { border: 1px solid #1e293b; border-radius: .7rem; padding: .5rem .6rem; margin-bottom: .4rem; background: rgba(15, 23, 42, .8); }
+    #inoferPend .pd-it:hover { border-color: #334155; }
+    #inoferPend select, #inoferPend input[type=search] { border-radius: .55rem; border: 1px solid #334155; background: #020617; padding: .3rem .45rem; font-size: 11px; color: #e2e8f0; }
+    #gtPend .pd-n { display: inline-block; min-width: 1.3rem; border-radius: 999px; background: #f59e0b; color: #1c1917; padding: 0 .35rem; font-size: 10px; font-weight: 900; text-align: center; }
+  </style>
+  <script>
+    // ===== Gantt: cargar el TOTAL y que se reparta solo + lista de "Falta programar" (30/11/2026, pedido del usuario) =====
+    // 1) "+ Programar Pieza / OP": si los días quedan en 0, el total se reparte en los días libres de esa máquina desde hoy
+    //    (horas del esquema de turnos, máx. 24 h; saltea máquina fuera de servicio y choque de portamolde), suma el set-up
+    //    si la pieza es nueva en la máquina, y lo que no entra sigue en las semanas siguientes (hasta 4). La ventana ya no
+    //    trae los valores de ejemplo (850 / 650 / 200). En la grilla, botón ⚖️ en el total de cada pieza: "repartir de nuevo
+    //    desde hoy". La grilla no se cambió.
+    // 2) Botón "📋 Falta programar (N)" en la barra del Gantt: pedido de la planilla de análisis (M1 o M1+M2) − stock de
+    //    piezas − lo programado desde esta semana. Cada pieza tiene "➕ Programar" (abre la ventana con todo completo).
+    (function () {
+      const $ = id => document.getElementById(id);
+      const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const n0 = v => Math.round(Number(v) || 0).toLocaleString('es-AR');
+      const h1 = v => (Math.round((Number(v) || 0) * 10) / 10).toLocaleString('es-AR');
+      const pad = n => String(n).padStart(2, '0');
+      const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+      const masDias = (s, n) => { const d = new Date(String(s).slice(0, 10) + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+      const lunesDe = s => { const d = new Date(String(s).slice(0, 10) + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
+      const hoy = () => iso(new Date());
+      const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+      const semanas = () => (typeof ganttWeeksData !== 'undefined' && ganttWeeksData) ? ganttWeeksData : {};
+      const MAQS = () => (typeof GANTT_MACHINES_CONFIG !== 'undefined' ? GANTT_MACHINES_CONFIG : []);
+      const auxVacio = () => ({ CMA: [0, 0, 0, 0, 0, 0, 0], CMO: [0, 0, 0, 0, 0, 0, 0], ALIS: [0, 0, 0, 0, 0, 0, 0], DESG: [0, 0, 0, 0, 0, 0, 0], LING: [0, 0, 0, 0, 0, 0, 0], LIMP: [0, 0, 0, 0, 0, 0, 0], CPIS: [0, 0, 0, 0, 0, 0, 0] });
+      const puedeEditar = () => { try { return typeof inoferPuede === 'function' ? inoferPuede('gantt_manual') : (typeof inoferCan !== 'function' || inoferCan('gantt', 'edit')); } catch (e) { return false; } };
+      const toast = t => { try { showToast(t); } catch (e) { } };
+      const K = p => String(p || '').trim().toUpperCase().replace(/\s+/g, '').replace(/\/1$/, '');
+      const cat = p => { try { return window.inoferGanttBuscarPieza ? inoferGanttBuscarPieza(p) : null; } catch (e) { return null; } };
+
+      // ---------- capacidad y horas ----------
+      function capDia() { // horas del esquema de turnos activo (máx. 24)
+        try { const c = window.inoferTurnosConfig && inoferTurnosConfig(); const e = c && (c.esquemas.find(x => x.id === c.activo) || c.esquemas[0]); if (e) { const aMin = h => { const [a, b] = String(h).split(':').map(Number); return a * 60 + (b || 0); }; const t = e.turnos.reduce((s, t) => s + ((((aMin(t.fin) - aMin(t.ini)) + 1440) % 1440) || 1440) / 60, 0); if (t > 0) return Math.min(24, t); } } catch (e) { }
+        return 16;
+      }
+      const tasa = it => { if (Number(it.stdRate) > 0) return Number(it.stdRate); const c = cat(it.part); return c && Number(c.unitsPerHour) > 0 ? Number(c.unitsPerHour) : 60; };
+      function horasDia(md, d) {
+        let h = 0; if (!md) return 0;
+        (md.items || []).forEach(it => { if (!it || it.isSharedCompanion) return; h += (Number((it.dailyQty || [])[d]) || 0) / tasa(it); });
+        Object.values(md.aux || {}).forEach(a => { h += Number((a || [])[d]) || 0; });
+        return h;
+      }
+      const diasLab = () => (String(($('autoGanttWorkDays') || {}).value) === '7' ? [1, 2, 3, 4, 5, 6, 0] : [1, 2, 3, 4, 5, 6]);
+      const fechaDe = (lun, d) => masDias(lun, d === 0 ? -1 : d - 1); // col 0 = domingo anterior al lunes
+      const disponible = (m, f) => typeof inoferMaquinaDisponible !== 'function' || inoferMaquinaDisponible(m, f);
+      const choque = (W, part, m, d) => { try { return typeof inoferChoqueManual === 'function' && W ? !!inoferChoqueManual(W, part, m, [d]) : false; } catch (e) { return false; } };
+      const setupH = m => { try { return typeof inoferSetupDe === 'function' ? (Number(inoferSetupDe(m).total) || 0) : 0; } catch (e) { return 0; } };
+      function lunesDeSemana(code) {
+        const W = semanas()[code];
+        const l = window.inoferSemanaInfo && (inoferSemanaInfo(code) || {}).lunes;
+        return l || lunesDe((W && W.startDate) || hoy());
+      }
+      const codigoDeLunes = lun => (window.inoferSemanaDeLunes ? inoferSemanaDeLunes(lun, false) : null);
+      const estaEn = (md, part) => !!(md && (md.items || []).some(it => it && !it.isSharedCompanion && K(it.part) === K(part) && (it.dailyQty || []).some(q => Number(q) > 0)));
+
+      // Calcula el reparto SIN tocar nada. o = {code, m, part, qty, std, setup, ignorar: item a no contar}
+      function planear(o) {
+        const cap = capDia(), std = Number(o.std) > 0 ? Number(o.std) : 60, h0 = hoy();
+        const lunes0 = lunesDeSemana(o.code);
+        let resta = Math.max(0, Math.round(Number(o.qty) || 0));
+        const out = []; let setupPend = o.setup ? setupH(o.m) : 0, setupEn = null;
+        for (let s = 0; s <= 4 && resta > 0; s++) {
+          const lun = masDias(lunes0, 7 * s);
+          const code = s === 0 ? o.code : codigoDeLunes(lun);
+          const W = code ? semanas()[code] : null;
+          const md0 = W && W.machines ? W.machines[o.m] : null;
+          // sin el ítem que se está re-repartiendo (sus días desde hoy se van a reemplazar)
+          const md = md0 && o.ignorar ? { aux: md0.aux, items: (md0.items || []).filter(it => !o.ignorar.includes(it)) } : md0;
+          const dq = [0, 0, 0, 0, 0, 0, 0];
+          for (const d of diasLab()) {
+            if (resta <= 0) break;
+            const f = fechaDe(lun, d);
+            if (f < h0) continue;
+            if (!disponible(o.m, f)) continue;
+            if (W && choque(W, o.part, o.m, d)) continue;
+            let libre = cap - horasDia(md, d);
+            if (setupPend && !setupEn) { if (libre < setupPend) continue; setupEn = { s, lunes: lun, code, d, h: setupPend }; libre -= setupPend; }
+            if (libre < 0.5 && resta / std > libre) continue; // no deja pedacitos de menos de media hora
+            const u = Math.min(resta, Math.floor(libre * std + 1e-9));
+            if (u <= 0) continue;
+            dq[d] = u; resta -= u;
+          }
+          if (dq.some(Boolean) || (setupEn && setupEn.s === s)) out.push({ s, lunes: lun, code, dq });
+        }
+        return { semanas: out, sobra: resta, setupEn, cap, std };
+      }
+      function textoPlan(p) {
+        if (!p || !p.semanas.length) return p && p.sobra ? `<span class="rp-av">⚠️ No hay lugar en esta máquina en las próximas 5 semanas.</span>` : '';
+        const et = (x) => x.s === 0 ? '' : ((window.inoferEtiquetaSemana && x.code ? inoferEtiquetaSemana(x.code).split(' · ')[0] : 'Semana del ' + x.lunes.slice(8, 10) + '/' + x.lunes.slice(5, 7)) + ': ');
+        const partes = p.semanas.map(x => et(x) + x.dq.map((q, d) => q ? `${DIAS[d]} ${n0(q)}` : '').filter(Boolean).join(' · ')).filter(t => t.trim());
+        return 'Quedaría: ' + partes.join(' &nbsp;|&nbsp; ')
+          + (p.setupEn ? ` · 🔧 set-up ${h1(p.setupEn.h)} h el ${DIAS[p.setupEn.d]}${p.setupEn.s ? ' (otra semana)' : ''}` : '')
+          + (p.sobra ? ` <span class="rp-av">· ⚠️ ${n0(p.sobra)} u no entran en 5 semanas</span>` : '')
+          + ` <span style="color:#64748b">(${h1(p.cap)} h por día)</span>`;
+      }
+
+      // Pone en el Gantt lo planeado en las semanas siguientes (la 1ª semana la pone quien llama). base = ítem modelo.
+      function asegurarMaq(W, m) { W.machines = W.machines || {}; if (!W.machines[m]) W.machines[m] = { aux: auxVacio(), items: [] }; const md = W.machines[m]; md.items = md.items || []; md.aux = md.aux || auxVacio(); return md; }
+      function companera(md, it) { return it && it.sharedWithPart ? (md.items || []).find(x => x.isSharedCompanion && K(x.part) === K(it.sharedWithPart)) || null : null; }
+      function sumarEn(md, base, comp, dq) {
+        let dst = (md.items || []).find(x => !x.isSharedCompanion && K(x.part) === K(base.part));
+        if (!dst) { dst = JSON.parse(JSON.stringify(base)); dst.id = 'gi-rep-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6); dst.dailyQty = [0, 0, 0, 0, 0, 0, 0]; dst.sinc = 1; md.items.push(dst); }
+        dst.dailyQty = (dst.dailyQty || [0, 0, 0, 0, 0, 0, 0]).map((v, d) => (Number(v) || 0) + (dq[d] || 0));
+        dst.totalQty = dst.dailyQty.reduce((a, b) => a + (Number(b) || 0), 0);
+        if (comp) {
+          let c = companera(md, dst);
+          if (!c) { c = JSON.parse(JSON.stringify(comp)); c.id = 'gi-rep-sis-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6); c.dailyQty = [0, 0, 0, 0, 0, 0, 0]; c.sinc = 1; md.items.push(c); }
+          c.dailyQty = (c.dailyQty || [0, 0, 0, 0, 0, 0, 0]).map((v, d) => (Number(v) || 0) + (dq[d] || 0));
+          c.totalQty = c.dailyQty.reduce((a, b) => a + (Number(b) || 0), 0);
+        }
+      }
+      function aplicarSiguientes(plan, m, base, comp) {
+        plan.semanas.filter(x => x.s > 0).forEach(x => {
+          const code = x.code || (window.inoferSemanaDeLunes ? inoferSemanaDeLunes(x.lunes, true) : null);
+          const W = code && semanas()[code]; if (!W) return;
+          x.code = code;
+          if (x.dq.some(Boolean)) sumarEn(asegurarMaq(W, m), base, comp, x.dq);
+        });
+        if (plan.setupEn && typeof inoferAgregarSetup === 'function') {
+          const code = plan.setupEn.code || (window.inoferSemanaDeLunes ? inoferSemanaDeLunes(plan.setupEn.lunes, true) : null);
+          const W = code && semanas()[code]; if (W) { asegurarMaq(W, m); inoferAgregarSetup(W, m, plan.setupEn.d); }
+        }
+      }
+      function resumen(part, m, plan) {
+        const semTxt = plan.semanas.filter(x => x.s > 0 && x.dq.some(Boolean)).map(x => window.inoferEtiquetaSemana && x.code ? inoferEtiquetaSemana(x.code).split(' · ')[0] : x.lunes);
+        const tot = plan.semanas.reduce((s, x) => s + x.dq.reduce((a, b) => a + b, 0), 0);
+        return `⚖️ ${part} en la ${m}: ${n0(tot)} u repartidas${semTxt.length ? ' (sigue en ' + semTxt.join(', ') + ')' : ''}${plan.setupEn ? ' + set-up' : ''}${plan.sobra ? ` · ⚠️ ${n0(plan.sobra)} u no entraron` : ''}`;
+      }
+
+      // ---------- 1a) ventana "+ Programar Pieza / OP" ----------
+      const diasForm = () => [0, 1, 2, 3, 4, 5, 6].map(i => Number(($('ganttDayQty_' + i) || {}).value) || 0);
+      function datosForm() {
+        const part = (($('ganttModalPart') || {}).value || '').trim();
+        const m = ($('ganttModalMachine') || {}).value || '';
+        const c = cat(part);
+        const rate = Number(($('ganttModalStdRate') || {}).value) || 0;
+        const std = (c && Number(c.unitsPerHour) > 0 && (!rate || (rate === 60 && !($('ganttModalStdRate') || {}).__tocado))) ? Number(c.unitsPerHour) : (rate || 60);
+        const W = typeof getActiveGanttWeek === 'function' ? getActiveGanttWeek() : null;
+        return { part: c ? c.part : part, m, std, qty: Number(($('ganttModalTotalQty') || {}).value) || 0, W, code: W && W.code ? W.code : (typeof activeGanttWeekCode !== 'undefined' ? activeGanttWeekCode : '') };
+      }
+      function prepararVentana() {
+        const form = $('ganttAssignForm'); if (!form || $('inoferRepBox')) return;
+        const dias = $('ganttDayQty_0'); const bloque = dias && dias.closest('.grid') && dias.closest('.grid').parentElement;
+        const box = document.createElement('div'); box.id = 'inoferRepBox';
+        box.innerHTML = `<label><input type="checkbox" id="inoferRepAuto" checked class="mt-0.5"> <span><b>⚖️ Repartir solo el total</b> en los días libres de la máquina, desde hoy. Si escribís cantidades en los días, se usan esas.</span></label>
+          <label class="mt-1"><input type="checkbox" id="inoferRepSetup" checked class="mt-0.5"> <span>Sumar el set-up (cambio de molde + puesta a punto) si la pieza no está en esa máquina esa semana.</span></label>
+          <div id="inoferRepPrev"></div>`;
+        if (bloque && bloque.parentNode) bloque.parentNode.insertBefore(box, bloque); else form.insertBefore(box, form.lastElementChild);
+        const lab = bloque && bloque.querySelector('label'); if (lab) lab.textContent = 'Cantidad por día (dejalo en 0 para que se reparta solo):';
+        const tl = $('ganttModalTotalQty') && $('ganttModalTotalQty').parentElement && $('ganttModalTotalQty').parentElement.querySelector('label'); if (tl) tl.textContent = 'Unidades totales a programar';
+        ['input', 'change'].forEach(ev => form.addEventListener(ev, () => setTimeout(previa, 0)));
+      }
+      function previa() {
+        const el = $('inoferRepPrev'); if (!el) return;
+        const f = datosForm();
+        if (!($('inoferRepAuto') || {}).checked) { el.innerHTML = ''; return; }
+        if (diasForm().some(Boolean)) { el.innerHTML = '<span style="color:#94a3b8">Escribiste cantidades en los días: se cargan tal cual.</span>'; return; }
+        if (!f.part || !f.qty || !f.code) { el.innerHTML = '<span style="color:#94a3b8">Elegí la pieza y escribí el total.</span>'; return; }
+        const md = f.W && f.W.machines ? f.W.machines[f.m] : null;
+        el.innerHTML = textoPlan(planear({ code: f.code, m: f.m, part: f.part, qty: f.qty, std: f.std, setup: ($('inoferRepSetup') || {}).checked && !estaEn(md, f.part) }));
+      }
+      // al abrir: sin valores de ejemplo (antes quedaban 850 / lun 650 / mar 200 si no se borraban)
+      function envolverAbrir() {
+        if (typeof window.openGanttAssignModal !== 'function' || window.openGanttAssignModal.__rep) return;
+        const o = window.openGanttAssignModal;
+        const f = function () {
+          const r = o.apply(this, arguments);
+          try {
+            prepararVentana();
+            for (let i = 0; i < 7; i++) { const x = $('ganttDayQty_' + i); if (x) x.value = '0'; }
+            const t = $('ganttModalTotalQty'); if (t) { t.value = ''; t.required = false; t.placeholder = 'Ej: 3000'; }
+            const a = $('inoferRepAuto'); if (a) a.checked = true;
+            const s = $('inoferRepSetup'); if (s) s.checked = true;
+            previa();
+          } catch (e) { }
+          return r;
+        };
+        f.__rep = true; window.openGanttAssignModal = f;
+        try { openGanttAssignModal = f; } catch (e) { }
+      }
+      // al guardar: corre ANTES que los otros controles (window, captura) para que vean los días ya repartidos
+      let pend = null;
+      window.addEventListener('submit', ev => {
+        if (!ev.target || ev.target.id !== 'ganttAssignForm') return;
+        pend = null;
+        try {
+          const t = $('ganttModalTotalQty'), suma = diasForm().reduce((a, b) => a + b, 0);
+          if (t && !(Number(t.value) > 0)) {
+            if (suma > 0) t.value = String(suma); // cargó los días a mano: el total es la suma
+            else { ev.preventDefault(); ev.stopImmediatePropagation(); toast('Escribí el total (se reparte solo) o las cantidades de cada día'); try { t.focus(); } catch (e) { } return; }
+          }
+          if (!($('inoferRepAuto') || {}).checked || diasForm().some(Boolean)) return;
+          const f = datosForm(); if (!f.part || !f.qty || !f.W) return;
+          if (typeof inoferEsPiezaR === 'function' && inoferEsPiezaR(f.part)) return; // lo frena la parte 04
+          const md = f.W.machines ? f.W.machines[f.m] : null;
+          const plan = planear({ code: f.code, m: f.m, part: f.part, qty: f.qty, std: f.std, setup: ($('inoferRepSetup') || {}).checked && !estaEn(md, f.part) });
+          const primera = plan.semanas.find(x => x.s === 0);
+          const dq = primera ? primera.dq : [0, 0, 0, 0, 0, 0, 0];
+          dq.forEach((q, i) => { const x = $('ganttDayQty_' + i); if (x) x.value = String(q); });
+          pend = { plan, m: f.m, part: f.part, code: f.code, antes: new Set(((md && md.items) || []).map(it => it.id)), at: Date.now() };
+        } catch (e) { console.warn('repartir total', e); pend = null; }
+      }, true);
+      document.addEventListener('submit', ev => {
+        if (!ev.target || ev.target.id !== 'ganttAssignForm' || !pend) return;
+        const p = pend; pend = null;
+        setTimeout(() => {
+          try {
+            const W = semanas()[p.code]; const md = W && W.machines && W.machines[p.m]; if (!md) return;
+            const nuevos = (md.items || []).filter(it => !p.antes.has(it.id));
+            const base = nuevos.find(it => !it.isSharedCompanion && K(it.part) === K(p.part)); if (!base) return; // lo frenó otro control
+            const comp = nuevos.find(it => it.isSharedCompanion) || null;
+            nuevos.forEach(it => { it.totalQty = (it.dailyQty || []).reduce((a, b) => a + (Number(b) || 0), 0); it.sinc = 1; });
+            aplicarSiguientes(p.plan, p.m, base, comp);
+            if (p.plan.setupEn && p.plan.setupEn.s === 0 && typeof inoferAgregarSetup === 'function') { /* ya aplicado en aplicarSiguientes */ }
+            // si en esta semana no quedó nada (no había lugar), no se deja una fila vacía
+            if (!(base.dailyQty || []).some(q => Number(q) > 0)) md.items = md.items.filter(it => it !== base && it !== comp);
+            saveGanttWeeks(); try { renderGanttView(); } catch (e) { }
+            setTimeout(() => toast(resumen(p.part, p.m, p.plan)), 350);
+            window.__inoferUltimoRepartoTotal = p.plan;
+          } catch (e) { console.warn('repartir total (después)', e); }
+        }, 0);
+      });
+
+      // ---------- 1b) botón ⚖️ en el total de cada pieza de la grilla ----------
+      function botonesGrilla() {
+        if (!puedeEditar()) { document.querySelectorAll('.inofer-rep-btn').forEach(b => b.remove()); return; }
+        const W = typeof getActiveGanttWeek === 'function' ? getActiveGanttWeek() : null; if (!W) return;
+        document.querySelectorAll('#ganttGridContainer tr, #viewGantt tr').forEach(tr => {
+          const inp = tr.querySelector('.gantt-item-qty-input'); if (!inp || tr.querySelector('.inofer-rep-btn')) return;
+          const m = inp.getAttribute('data-mach'), idx = Number(inp.getAttribute('data-item-idx'));
+          const it = (((W.machines || {})[m] || {}).items || [])[idx]; if (!it || it.isSharedCompanion) return;
+          const td = tr.children[2]; if (!td) return;
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'inofer-rep-btn'; b.textContent = '⚖️';
+          b.title = 'Repartir de nuevo desde hoy: escribís cuántas faltan y se acomodan solas en los días libres';
+          b.setAttribute('data-m', m); b.setAttribute('data-idx', String(idx));
+          td.appendChild(b);
+        });
+      }
+      function dialogoRepartir(m, idx) {
+        const W = getActiveGanttWeek(); const md = W && W.machines && W.machines[m]; const it = md && (md.items || [])[idx]; if (!it) return;
+        const lun = lunesDeSemana(W.code), h0 = hoy();
+        const desdeHoy = it.dailyQty.reduce((s, q, d) => s + (fechaDe(lun, d) >= h0 ? (Number(q) || 0) : 0), 0);
+        const antes = it.dailyQty.reduce((s, q, d) => s + (fechaDe(lun, d) < h0 ? (Number(q) || 0) : 0), 0);
+        const comp = companera(md, it);
+        // lo que ya siguió de esta pieza en la misma máquina en las 4 semanas siguientes también se vuelve a acomodar
+        const siguen = [];
+        for (let s = 1; s <= 4; s++) {
+          const c = codigoDeLunes(masDias(lun, 7 * s)); const W2 = c && semanas()[c]; const md2 = W2 && W2.machines && W2.machines[m]; if (!md2) continue;
+          (md2.items || []).forEach(x => { if (!x.isSharedCompanion && K(x.part) === K(it.part) && (x.dailyQty || []).some(q => Number(q) > 0)) siguen.push({ md: md2, it: x, comp: companera(md2, x) }); });
+        }
+        const futuro = siguen.reduce((s, x) => s + x.it.dailyQty.reduce((a, b) => a + (Number(b) || 0), 0), 0);
+        const viejo = $('inoferRepDlg'); if (viejo) viejo.remove();
+        const dlg = document.createElement('div'); dlg.id = 'inoferRepDlg';
+        dlg.innerHTML = `<div class="rd-c">
+          <div style="font-size:15px;font-weight:800">⚖️ Repartir ${esc(it.part)} en la ${esc(m)}</div>
+          <div style="color:#94a3b8;margin:.2rem 0 .7rem">${esc(it.desc || '')}</div>
+          <label style="display:block;color:#cbd5e1;font-weight:700;margin-bottom:.25rem">¿Cuántas unidades hay que hacer desde hoy?</label>
+          <input type="number" id="inoferRepQty" min="0" step="10" value="${desdeHoy + futuro}">
+          <div style="color:#94a3b8;margin-top:.35rem">Ahora hay ${n0(desdeHoy)} u desde hoy en esta semana${futuro ? ` y ${n0(futuro)} en las semanas siguientes` : ''}${antes ? ` (más ${n0(antes)} en días que ya pasaron, que no se tocan)` : ''}. Se borran y se vuelven a acomodar en los días libres; lo que no entra sigue en las semanas siguientes.</div>
+          <div id="inoferRepDlgPrev" style="margin-top:.5rem;font-size:11px;color:#a7f3d0"></div>
+          <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:.9rem"><button type="button" class="rd-b" id="inoferRepNo">Cancelar</button><button type="button" class="rd-b rd-p" id="inoferRepSi">Repartir</button></div>
+        </div>`;
+        document.body.appendChild(dlg);
+        const ign = [it].concat(siguen.map(x => x.it));
+        const calc = () => planear({ code: W.code, m, part: it.part, qty: Number($('inoferRepQty').value) || 0, std: tasa(it), setup: false, ignorar: ign });
+        const ver = () => { const q = Number($('inoferRepQty').value) || 0; $('inoferRepDlgPrev').innerHTML = q > 0 ? textoPlan(calc()) : 'Con 0 se saca de esta semana lo programado desde hoy.'; };
+        $('inoferRepQty').addEventListener('input', ver); ver();
+        setTimeout(() => { try { $('inoferRepQty').select(); } catch (e) { } }, 30);
+        const cerrar = () => dlg.remove();
+        $('inoferRepNo').onclick = cerrar;
+        dlg.addEventListener('click', e => { if (e.target === dlg) cerrar(); });
+        $('inoferRepQty').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('inoferRepSi').click(); } if (e.key === 'Escape') cerrar(); });
+        $('inoferRepSi').onclick = () => {
+          const q = Math.max(0, Math.round(Number($('inoferRepQty').value) || 0));
+          const plan = calc();
+          for (let d = 0; d < 7; d++) if (fechaDe(lun, d) >= h0) { it.dailyQty[d] = 0; if (comp) comp.dailyQty[d] = 0; }
+          siguen.forEach(x => { x.md.items = (x.md.items || []).filter(y => y !== x.it && y !== x.comp); });
+          if (q > 0) {
+            const p0 = plan.semanas.find(x => x.s === 0);
+            if (p0) p0.dq.forEach((v, d) => { if (v) { it.dailyQty[d] = (Number(it.dailyQty[d]) || 0) + v; if (comp) comp.dailyQty[d] = (Number(comp.dailyQty[d]) || 0) + v; } });
+            aplicarSiguientes(plan, m, it, comp);
+          }
+          it.totalQty = it.dailyQty.reduce((a, b) => a + (Number(b) || 0), 0);
+          if (comp) comp.totalQty = comp.dailyQty.reduce((a, b) => a + (Number(b) || 0), 0);
+          cerrar();
+          saveGanttWeeks(); try { renderGanttView(); } catch (e) { }
+          setTimeout(() => toast(q > 0 ? resumen(it.part, m, plan) : `${it.part}: se sacó lo programado desde hoy en esta semana`), 350);
+          window.__inoferUltimoRepartoTotal = plan;
+        };
+      }
+      document.addEventListener('click', e => {
+        const b = e.target.closest && e.target.closest('.inofer-rep-btn'); if (!b) return;
+        e.preventDefault(); e.stopPropagation();
+        if (!puedeEditar()) { toast('No tenés permiso para modificar el Gantt'); return; }
+        dialogoRepartir(b.getAttribute('data-m'), Number(b.getAttribute('data-idx')));
+      });
+
+      // ---------- 2) Falta programar ----------
+      const KEY = 'tablero_inyectoras_falta_programar_v1';
+      let cfg = { meses: 1 }; try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
+      const guardarCfg = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
+      function maqsDePieza(c, x) {
+        const L = ((c && Array.isArray(c.machines) && c.machines.length) ? c.machines : (c && c.machine ? [c.machine] : (x && x.compatibleMachs) || [])).map(v => String(v).toUpperCase());
+        return MAQS().filter(mc => !L.length || L.some(v => v === mc.id.toUpperCase() || v === String(mc.name).toUpperCase() || String(mc.name).toUpperCase().includes(v) || v.includes(mc.id.toUpperCase()))).map(mc => mc.id);
+      }
+      function sugerirMaquina(part, c, x) {
+        const W = typeof getActiveGanttWeek === 'function' ? getActiveGanttWeek() : null;
+        let L = maqsDePieza(c, x);
+        if (typeof inoferMaquinaFueraTotal === 'function') L = L.filter(m => !inoferMaquinaFueraTotal(m));
+        if (typeof inoferMaquinaAdmitePiston === 'function' && typeof inoferPistonDe === 'function') { const mm = inoferPistonDe(part); if (mm) { const ok = L.filter(m => inoferMaquinaAdmitePiston(m, mm)); if (ok.length) L = ok; } }
+        if (!L.length) return '';
+        const ya = W && L.find(m => estaEn((W.machines || {})[m], part)); if (ya) return ya;
+        const cap = capDia();
+        const libre = m => { const md = W && W.machines ? W.machines[m] : null; return [1, 2, 3, 4, 5, 6].reduce((s, d) => s + Math.max(0, cap - horasDia(md, d)), 0); };
+        return L.slice().sort((a, b) => libre(b) - libre(a))[0];
+      }
+      function calcular() {
+        const ta = $('autoGanttPasteArea');
+        if (!ta || !String(ta.value || '').trim() || typeof analyzeDemandListWithDatabase !== 'function') return { sinPlanilla: true, lista: [] };
+        const meses = cfg.meses === 2 ? [0, 1] : [0];
+        const dem = {};
+        try {
+          if (window.inoferStockPiezas) inoferStockPiezas.reiniciar();
+          meses.forEach(mIdx => {
+            let dl = (analyzeDemandListWithDatabase(undefined, mIdx) || []).filter(x => x.qty > 0);
+            if (window.inoferStockPiezas) dl = inoferStockPiezas.aplicar(dl, mIdx, true);
+            dl.forEach(x => { const k = K(x.part); if (!dem[k]) dem[k] = { x, q: 0 }; dem[k].q += Number(x.qty) || 0; });
+          });
+        } catch (e) { console.warn('falta programar', e); return { error: true, lista: [] }; }
+        // lo programado desde el lunes de esta semana (todas las máquinas, también piezas que salen en el mismo molde)
+        const desde = lunesDe(hoy()), prog = {};
+        Object.keys(semanas()).forEach(code => {
+          const W = semanas()[code]; if (!W || !W.machines) return;
+          if (lunesDeSemana(code) < desde) return;
+          Object.values(W.machines).forEach(md => ((md && md.items) || []).forEach(it => { const q = (it.dailyQty || []).reduce((a, b) => a + (Number(b) || 0), 0); if (q > 0) prog[K(it.part)] = (prog[K(it.part)] || 0) + q; }));
+        });
+        const lista = Object.keys(dem).map(k => {
+          const { x, q } = dem[k]; const c = cat(x.part);
+          const falta = Math.max(0, q - (prog[k] || 0));
+          const std = (c && Number(c.unitsPerHour)) || Number(x.stdRate) || 60;
+          return { k, part: c ? c.part : x.part, desc: (c && c.desc) || x.desc || '', enBase: !!c, pedido: q, prog: prog[k] || 0, falta, horas: falta / std, std, alc: Number(x.effectiveReachMonths), nivel: x.urgencyLevel, etiqueta: x.urgencyLabel || '', clase: x.badgeClass || '', x, c };
+        }).filter(r => r.falta > 0).sort((a, b) => (a.alc - b.alc) || (b.horas - a.horas));
+        return { lista, desde, meses: meses.length };
+      }
+      let ultimo = { lista: [] };
+      function asegurarPanel() {
+        let p = $('inoferPend'); if (p) return p;
+        p = document.createElement('div'); p.id = 'inoferPend'; p.className = 'pd-cerrado';
+        p.innerHTML = `<div class="pd-h">
+            <div style="display:flex;align-items:center;gap:.5rem"><b style="font-size:14px">📋 Falta programar</b><span id="inoferPendN" style="color:#94a3b8"></span><button type="button" id="inoferPendX" class="rd-b" style="margin-left:auto;padding:.2rem .55rem">✕</button></div>
+            <div style="display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.45rem;align-items:center">
+              <select id="inoferPendMeses" title="Qué pedido mirar"><option value="1">Pedido de este mes (M1)</option><option value="2">Este mes y el que viene (M1+M2)</option></select>
+              <select id="inoferPendMaq"><option value="">Todas las máquinas</option>${MAQS().map(m => `<option value="${esc(m.id)}">${esc(m.short || m.id)}</option>`).join('')}</select>
+              <input type="search" id="inoferPendBuscar" placeholder="Buscar pieza" style="flex:1 1 90px">
+            </div>
+            <div id="inoferPendNota" style="margin-top:.4rem;font-size:10.5px;color:#64748b"></div>
+          </div><div class="pd-l" id="inoferPendLista"></div>`;
+        document.body.appendChild(p);
+        $('inoferPendX').onclick = () => p.classList.add('pd-cerrado');
+        $('inoferPendMeses').value = String(cfg.meses === 2 ? 2 : 1);
+        $('inoferPendMeses').onchange = e => { cfg.meses = Number(e.target.value) === 2 ? 2 : 1; guardarCfg(); refrescar(true); };
+        $('inoferPendMaq').onchange = pintarLista;
+        $('inoferPendBuscar').oninput = pintarLista;
+        p.addEventListener('click', e => {
+          const b = e.target.closest && e.target.closest('.inofer-pend-prog'); if (!b) return;
+          const r = ultimo.lista.find(x => x.k === b.getAttribute('data-k')); if (r) programar(r);
+        });
+        return p;
+      }
+      function pintarLista() {
+        const L = $('inoferPendLista'); if (!L) return;
+        const fm = ($('inoferPendMaq') || {}).value || '', fb = K(($('inoferPendBuscar') || {}).value || '');
+        const nota = $('inoferPendNota');
+        if (ultimo.sinPlanilla) {
+          if (nota) nota.textContent = '';
+          L.innerHTML = `<div style="padding:1rem;color:#cbd5e1">No hay planilla de análisis cargada.<br><br>Subila o pegala en <b>⚡ Automático</b> (o en el analizador del Gantt) y esta lista se arma sola: pedido del mes − stock − lo que ya está en el Gantt.</div>`;
+          return;
+        }
+        if (nota) {
+          let f = ''; try { const a = JSON.parse(localStorage.getItem('tablero_inyectoras_analisis_v1') || 'null'); if (a && a.at) f = new Date(a.at).toLocaleDateString('es-AR'); } catch (e) { }
+          nota.textContent = `Pedido ${ultimo.meses === 2 ? 'M1+M2' : 'M1'} de la planilla${f ? ' del ' + f : ''} − stock de piezas − lo programado desde el lunes ${ultimo.desde ? ultimo.desde.slice(8, 10) + '/' + ultimo.desde.slice(5, 7) : ''}. Las más urgentes (menos alcance) primero.`;
+        }
+        const editar = puedeEditar();
+        const filas = ultimo.lista.filter(r => (!fb || r.k.includes(fb) || K(r.desc).includes(fb)) && (!fm || maqsDePieza(r.c, r.x).includes(fm)));
+        const n = $('inoferPendN'); if (n) n.textContent = `${filas.length} pieza${filas.length === 1 ? '' : 's'} · ${h1(filas.reduce((s, r) => s + r.horas, 0))} h`;
+        if (!filas.length) { L.innerHTML = `<div style="padding:1rem;color:#6ee7b7">✓ ${ultimo.lista.length ? 'Nada con ese filtro.' : 'Todo el pedido ya está programado.'}</div>`; return; }
+        L.innerHTML = filas.slice(0, 300).map(r => {
+          const m = sugerirMaquina(r.part, r.c, r.x);
+          const dot = r.nivel === 'critical' ? '🔴' : (r.nivel === 'medium' ? '🟡' : '🟢');
+          return `<div class="pd-it">
+            <div style="display:flex;align-items:center;gap:.4rem"><span title="${esc(r.etiqueta)}">${dot}</span><b style="color:#67e8f9">${esc(r.part)}</b><span style="color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto" title="${esc(r.desc)}">${esc(r.desc)}</span></div>
+            <div style="display:flex;align-items:center;gap:.5rem;margin-top:.3rem">
+              <div style="flex:1 1 auto"><b style="font-size:13px">${n0(r.falta)} u</b> <span style="color:#94a3b8">· ${h1(r.horas)} h${m ? ' · ' + esc(m) : ''}</span>
+                <div style="color:#64748b;font-size:10.5px">pedido ${n0(r.pedido)}${r.prog ? ` · ya en el Gantt ${n0(r.prog)}` : ''}${isFinite(r.alc) ? ` · alcance ${h1(r.alc)} meses` : ''}${r.enBase ? '' : ' · <span style="color:#fcd34d">⚠️ no está en la base</span>'}</div></div>
+              ${editar ? `<button type="button" class="inofer-pend-prog rd-b rd-p" data-k="${esc(r.k)}" style="padding:.3rem .6rem;font-size:11px;white-space:nowrap;flex:0 0 auto">➕ Programar</button>` : ''}
+            </div></div>`;
+        }).join('') + (filas.length > 300 ? `<div style="color:#64748b;padding:.4rem">y ${filas.length - 300} más (usá el buscador)</div>` : '');
+      }
+      function badge() {
+        const b = $('gtPend'); if (!b) return;
+        const n = ultimo.lista.length;
+        b.innerHTML = `📋 Falta programar${n ? ` <span class="pd-n">${n}</span>` : ''}`;
+        b.title = ultimo.sinPlanilla ? 'Sin planilla de análisis cargada' : `${n} pieza(s) del pedido sin programar del todo`;
+      }
+      let tRef = 0;
+      function refrescar(ya) {
+        clearTimeout(tRef);
+        const hacer = () => { try { ultimo = calcular(); badge(); const p = $('inoferPend'); if (p && !p.classList.contains('pd-cerrado')) pintarLista(); } catch (e) { console.warn(e); } };
+        if (ya) hacer(); else tRef = setTimeout(hacer, 600);
+      }
+      function abrirPanel() { const p = asegurarPanel(); p.classList.remove('pd-cerrado'); refrescar(true); pintarLista(); }
+      function programar(r) {
+        if (!puedeEditar()) { toast('No tenés permiso para modificar el Gantt'); return; }
+        const m = sugerirMaquina(r.part, r.c, r.x) || (MAQS()[0] || {}).id;
+        if (typeof openGanttAssignModal !== 'function') return;
+        openGanttAssignModal(m);
+        setTimeout(() => {
+          try {
+            const sel = $('ganttModalOrderSelect'); if (sel) sel.value = '';
+            const p = $('ganttModalPart'); p.value = r.part;
+            const d = $('ganttModalDesc'); if (d) { d.value = ''; d.__auto = true; }
+            const rt = $('ganttModalStdRate'); if (rt) { rt.value = String(r.std); rt.__tocado = false; }
+            p.dispatchEvent(new Event('input', { bubbles: true })); p.dispatchEvent(new Event('change', { bubbles: true }));
+            const t = $('ganttModalTotalQty'); t.value = String(Math.round(r.falta));
+            t.dispatchEvent(new Event('input', { bubbles: true }));
+            previa(); t.focus();
+          } catch (e) { console.warn(e); }
+        }, 60);
+      }
+      function botonBarra() {
+        const auto = $('gtAuto'); if (!auto || $('gtPend')) return;
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'gt-b'; b.id = 'gtPend';
+        b.onclick = () => { const p = $('inoferPend'); if (p && !p.classList.contains('pd-cerrado')) p.classList.add('pd-cerrado'); else abrirPanel(); };
+        auto.parentNode.insertBefore(b, auto);
+        refrescar(true);
+      }
+      window.inoferFaltaProgramar = { calcular, abrir: abrirPanel, refrescar, programar: k => { refrescar(true); const r = ultimo.lista.find(x => x.k === K(k)); if (r) programar(r); return !!r; }, lista: () => ultimo.lista.slice() };
+      window.inoferRepartirTotal = { planear, dialogo: dialogoRepartir, capDia };
+
+      // ---------- enganches ----------
+      if (typeof INOFER_EDIT_CONTROLS !== 'undefined' && INOFER_EDIT_CONTROLS.gantt) INOFER_EDIT_CONTROLS.gantt.push('.inofer-rep-btn', '.inofer-pend-prog');
+      function despues() { try { botonesGrilla(); botonBarra(); refrescar(); } catch (e) { } }
+      function envolverRender() {
+        if (typeof window.renderGanttView !== 'function' || window.renderGanttView.__rep) return;
+        const r0 = window.renderGanttView;
+        const f = function () { const r = r0.apply(this, arguments); setTimeout(despues, 0); return r; };
+        Object.assign(f, r0); f.__rep = true; window.renderGanttView = f;
+        try { renderGanttView = f; } catch (e) { }
+      }
+      function iniciar() { try { envolverAbrir(); envolverRender(); prepararVentana(); despues(); } catch (e) { console.warn(e); } }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 80)); else setTimeout(iniciar, 80);
+      window.addEventListener('load', () => setTimeout(iniciar, 400));
+      setInterval(() => {
+        try {
+          iniciar();
+          const vg = $('viewGantt'), p = $('inoferPend');
+          if (p && !p.classList.contains('pd-cerrado') && (!vg || vg.classList.contains('hidden') || vg.offsetParent === null)) p.classList.add('pd-cerrado');
+        } catch (e) { }
+      }, 2000);
+    })();
+  </script>
