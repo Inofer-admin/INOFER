@@ -1883,6 +1883,75 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(r.sinOps && r.nueva && r.otras, 'en una máquina sin OP no se ven las de otras máquinas: ' + JSON.stringify(r));
       ok(r.volvioMaq && r.volver && r.otra && r.aOrden && r.salir, 'no se puede volver o salir de la carga rápida: ' + JSON.stringify(r));
     });
+    await prueba('Registro de errores: pantalla + servidor a BD_Errores, ventana del admin y cargador seguro (01/12/2026)', async () => {
+      const pedir = ruta => new Promise((res, rej) => http.get(`http://127.0.0.1:${PUERTO_NUBE}` + ruta, r => { let b = ''; r.on('data', c => b += c); r.on('end', () => res(b)); }).on('error', rej));
+      const run = code => pedir('/__run?f=' + encodeURIComponent('(function(){ ' + code + ' })'));
+      const hoja = async () => (JSON.parse(await pedir('/__state')).sheets.BD_Errores || []).slice(1);
+      // lo que juntó el registro durante TODAS las pruebas anteriores (informativo: errores reales que antes pasaban callados)
+      await A.evaluate(() => window.__inoferErr.enviar()); if (B) await B.evaluate(() => window.__inoferErr && window.__inoferErr.enviar()).catch(() => { });
+      const previos = await hoja(); if (previos.length) console.log('    · el registro juntó ' + previos.length + ' error(es) durante las pruebas: ' + previos.slice(0, 8).map(f => f[1] + ': ' + String(f[6]).slice(0, 90) + ' ×' + f[8]).join(' | '));
+      await A.evaluate(async () => { await inoferCloudPost({ action: 'errBorrar', todo: true, token: inoferAuthToken() }); });
+      // 1) errores de pantalla (sin romper la página): se agrupan por mensaje (los números no cuentan) y el ruido se ignora
+      const env = await A.evaluate(async () => {
+        const e1 = new Error('Prueba registro fila 12'); window.dispatchEvent(new ErrorEvent('error', { message: e1.message, error: e1 }));
+        const e2 = new Error('Prueba registro fila 345'); window.dispatchEvent(new ErrorEvent('error', { message: e2.message, error: e2 }));
+        window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', { promise: Promise.resolve(), reason: new Error('Prueba promesa rota') }));
+        window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', { promise: Promise.resolve(), reason: new TypeError('Failed to fetch') }));
+        window.dispatchEvent(new ErrorEvent('error', { message: 'ResizeObserver loop limit exceeded' }));
+        window.inoferError(new Error('=HYPERLINK("x")'), 'Prueba manual');
+        const n = await window.__inoferErr.enviar();
+        const pend = JSON.parse(localStorage.getItem('tablero_inyectoras_errores_pend_v1') || '[]').length;
+        return { n, pend };
+      });
+      ok(env.n === 3 && env.pend === 0, 'no mandó los 3 errores (agrupados, sin ruido): ' + JSON.stringify(env));
+      let filas = await hoja();
+      const fila = filas.find(f => /Prueba registro fila/.test(f[6]));
+      ok(fila && fila[1] === 'pantalla' && fila[3] === 'admin' && fila[8] === '2' && /^\d{4}\.\d\d\.\d\d\.\d\d$/.test(fila[2]) && fila[4], 'la fila del error de pantalla no está bien: ' + JSON.stringify(fila));
+      ok(filas.some(f => f[1] === 'promesa' && /Prueba promesa rota/.test(f[6])) && !filas.some(f => /Failed to fetch|ResizeObserver/.test(f[6])), 'promesa o ruido mal: ' + JSON.stringify(filas.map(f => f[6])));
+      const man = filas.find(f => f[1] === 'aviso'); ok(man && !/^=/.test(man[6]) && /Prueba manual/.test(man[6]), 'texto con = al principio podría ser fórmula: ' + JSON.stringify(man));
+      // 2) error del servidor: queda anotado y el pedido sigue fallando como antes (los equipos reintentan)
+      const st = await A.evaluate(async () => { const r = await fetch(cloudApiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: '{roto' }); return r.status; });
+      filas = await hoja();
+      ok(st === 500 && filas.some(f => f[1] === 'servidor' && /POST/.test(f[5])), 'el error del servidor no quedó anotado: ' + st + ' ' + JSON.stringify(filas.map(f => f.slice(1, 7))));
+      // 3) sin sesión también se puede reportar (pantalla de ingreso), con tope
+      const sinSes = await A.evaluate(async () => (await inoferCloudPost({ action: 'errReportar', errores: [{ origen: 'pantalla', mensaje: 'Prueba sin sesión', veces: 1 }] })));
+      ok(sinSes.status === 'ok' && sinSes.guardados === 1, 'sin sesión no deja reportar: ' + JSON.stringify(sinSes));
+      ok((await hoja()).some(f => f[3] === '(sin sesión)'), 'no marcó (sin sesión)');
+      // 4) solo el admin lee: un operario no puede
+      const noAdm = await A.evaluate(async () => { const ses = await inoferCloudPost({ action: 'login', usuario: 'operario', clave: 'oper11' }); if (!ses || !ses.token) return 'sin-oper'; return (await inoferCloudPost({ action: 'errListar', token: ses.token })).error; });
+      ok(noAdm === 'permiso', 'un no admin pudo leer los errores: ' + noAdm);
+      // 5) ventana del admin: agrupa, cuenta y muestra que el cargador seguro está activo (la suite usa el Codigo.gs del repo)
+      const vista = await A.evaluate(async () => {
+        const w = ms => new Promise(r => setTimeout(r, ms));
+        localStorage.removeItem('tablero_inyectoras_errores_visto_v1');
+        inoferErrores.abrir(); await w(1500);
+        const v = document.getElementById('inoferErrores'); const t = v ? v.innerText : '';
+        if (v) v.remove();
+        return { t, visto: !!localStorage.getItem('tablero_inyectoras_errores_visto_v1') };
+      });
+      ok(/Prueba registro fila/.test(vista.t) && /×2/.test(vista.t) && /Cargador seguro activo/.test(vista.t) && vista.visto, 'la ventana de errores no muestra lo esperado: ' + vista.t.slice(0, 400));
+      // 6) aviso en la 🔔 para el admin con errores nuevos
+      const av = await A.evaluate(async () => { localStorage.setItem('tablero_inyectoras_errores_visto_v1', '2000-01-01'); await inoferErrores.revisar(); return inoferErrores.nuevos(); });
+      ok(av >= 4, 'el aviso de errores nuevos no cuenta bien: ' + av);
+      // 7) CARGADOR SEGURO: publican un servidor.js roto → la app sigue con el último bueno, se anota y la copia no se pisa
+      const srvFile = path.join(tmp, 'servidor.js'); const bueno = fs.readFileSync(srvFile, 'utf8');
+      const reiniciar = "globalThis.__inoferSrv = null; const c = CacheService.getScriptCache(); c.remove('inofer_srv_n');";
+      try {
+        fs.writeFileSync(srvFile, '// INOFER_SERVIDOR_OK\nfunction doGet( {\n');
+        await run(reiniciar);
+        const ping = await A.evaluate(async () => (await inoferCloudPost({ action: 'errResumen', token: inoferAuthToken() })));
+        ok(ping.status === 'ok' && ping.cargadorSeguro === true && ping.cargaError && /no arranca/.test(ping.cargaError.mensaje), 'con un servidor roto la app no siguió funcionando o no avisó: ' + JSON.stringify(ping).slice(0, 300));
+        const est = JSON.parse(await pedir('/__state'));
+        const copia = (est.sheets.BD_Servidor || [[]])[0].join('');
+        ok(copia.length > 10000 && copia.indexOf('function doGet( {') === -1, 'la copia buena se pisó con la rota');
+        ok((est.sheets.BD_Errores || []).some(f => /Cargador/.test(f[5])), 'no anotó la falla del cargador en BD_Errores');
+      } finally { fs.writeFileSync(srvFile, bueno); await run(reiniciar); }
+      const sana = await A.evaluate(async () => (await inoferCloudPost({ action: 'errResumen', token: inoferAuthToken() })));
+      ok(sana.status === 'ok' && !sana.cargaError, 'al volver la versión buena no se limpió la falla: ' + JSON.stringify(sana).slice(0, 200));
+      // limpiar para no ensuciar otras pruebas
+      await A.evaluate(async () => { await inoferCloudPost({ action: 'errBorrar', todo: true, token: inoferAuthToken() }); });
+      ok((await hoja()).length === 0, 'no se borró el registro');
+    });
     await prueba('Sin errores en la consola', async () => { ok(!A._errs.length && !(B && B._errs.length), 'errores: ' + A._errs.concat(B ? B._errs : []).slice(0, 3).join(' | ')); });
   } finally {
     await b.close(); w.close(); srv.kill();

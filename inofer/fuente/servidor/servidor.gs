@@ -634,7 +634,7 @@ function restablecerClaveAdmin() {
   Logger.log('Listo. Usuario: ' + admin.usuario + '  Clave temporal: ' + temporal + '  (cambiala al entrar: menú del usuario → Cambiar mi clave)');
 }
 
-function doGet(e) {
+function doGetInterno_(e) {
   const p = (e && e.parameter) || {};
   if (p.action === 'pushPendientes') {
     const pid = String(p.pid || '');
@@ -2736,14 +2736,125 @@ function accionGanttCopias(u, body) {
   return { status: 'ok', copia: { id: c.id, fecha: c.fecha, nombre: c.nombre }, gantt: g };
 }
 
+// ===== Registro de errores (01/12/2026) =====
+// Cada equipo manda los errores de pantalla que ve (window.onerror / promesas sin atender) y el servidor
+// anota los suyos (doGet/doPost que fallan). Todo va a la hoja BD_Errores; el admin los ve en Admin → 🐞 Errores de la app.
+const ERR_HOJA = 'BD_Errores', ERR_MAX_FILAS = 3000, ERR_MAX_HORA = 400;
+const ERR_COLS = ['fecha', 'origen', 'version', 'usuario', 'equipo', 'donde', 'mensaje', 'detalle', 'veces', 'firma'];
+function hojaErrores_() {
+  const ss = getSs();
+  let sh = ss.getSheetByName(ERR_HOJA);
+  if (!sh) { sh = ss.insertSheet(ERR_HOJA); sh.getRange(1, 1, 1, ERR_COLS.length).setValues([ERR_COLS]); try { sh.setFrozenRows(1); } catch (e) { } }
+  return sh;
+}
+// texto seguro para la planilla: sin fórmulas (=, +, -, @ al principio) y con largo máximo
+function errTxt_(v, max) { return String(v == null ? '' : v).slice(0, max || 500).replace(/^[=+\-@]/, ' $&'); }
+function errFirma_(origen, msg) { return String(origen || '') + '|' + String(msg || '').replace(/\d+/g, '#').slice(0, 160); }
+function errCupo_(n) {
+  // como mucho ERR_MAX_HORA filas por hora entre todos los equipos (si algo enloquece no llena la planilla)
+  try {
+    const c = CacheService.getScriptCache(), k = 'err_cupo_' + Utilities.formatDate(new Date(), 'GMT', 'yyyyMMddHH');
+    const ya = Number(c.get(k) || 0);
+    if (ya >= ERR_MAX_HORA) return 0;
+    const dar = Math.min(n, ERR_MAX_HORA - ya); c.put(k, String(ya + dar), 7200); return dar;
+  } catch (e) { return n; }
+}
+function errEscribir_(filas) {
+  if (!filas.length) return 0;
+  const n = errCupo_(filas.length); if (!n) return 0;
+  filas = filas.slice(0, n);
+  const sh = hojaErrores_();
+  const ini = Math.max(sh.getLastRow(), 1) + 1;
+  sh.getRange(ini, 1, filas.length, ERR_COLS.length).setNumberFormat('@').setValues(filas);
+  const ult = sh.getLastRow();
+  if (ult - 1 > ERR_MAX_FILAS + 300) { try { sh.deleteRows(2, ult - 1 - ERR_MAX_FILAS); } catch (e) { } }
+  return filas.length;
+}
+function registrarErroresPantalla_(u, body) {
+  const lista = Array.isArray(body.errores) ? body.errores.slice(0, 30) : [];
+  const quien = u ? (u.usuario || '') : '(sin sesión)';
+  const ahora = new Date().toISOString();
+  const filas = lista.filter(function (x) { return x && x.mensaje; }).map(function (x) {
+    const origen = ['pantalla', 'promesa', 'aviso'].indexOf(x.origen) !== -1 ? x.origen : 'pantalla';
+    return [ahora, origen, errTxt_(x.version, 30), errTxt_(quien, 60), errTxt_(x.equipo, 120), errTxt_(x.donde, 80), errTxt_(x.mensaje, 500), errTxt_(x.detalle, 2000), String(Math.max(1, Math.min(100000, Number(x.veces) || 1))), errTxt_(errFirma_(origen, x.mensaje), 200)];
+  });
+  return errEscribir_(filas);
+}
+function registrarErrorServidor_(err, e, metodo) {
+  let body = {}, quien = '';
+  try { body = metodo === 'POST' ? JSON.parse((e && e.postData && e.postData.contents) || '{}') : ((e && e.parameter) || {}); } catch (x) { }
+  try { const u = body.token ? usuarioDeToken(body.token) : null; quien = u ? u.usuario : (body.token ? '(sesión vencida)' : '(sin sesión)'); } catch (x) { }
+  const msg = String((err && err.message) || err || 'Error');
+  const donde = metodo + ' ' + String(body.action || '') + (body.moduleKey ? ' · ' + body.moduleKey : '');
+  errEscribir_([[new Date().toISOString(), 'servidor', '', errTxt_(quien, 60), '', errTxt_(donde, 80), errTxt_(msg, 500), errTxt_((err && err.stack) || '', 2000), '1', errTxt_(errFirma_('servidor', msg), 200)]]);
+}
+function leerErrores_(max) {
+  const sh = hojaErrores_();
+  const ult = sh.getLastRow(); if (ult < 2) return [];
+  const n = Math.min(max || 1000, ult - 1);
+  const v = sh.getRange(ult - n + 1, 1, n, ERR_COLS.length).getValues();
+  return v.map(function (r, i) { const o = { fila: ult - n + 1 + i }; ERR_COLS.forEach(function (c, j) { o[c] = String(r[j] == null ? '' : r[j]); }); o.veces = Number(o.veces) || 1; return o; }).reverse();
+}
+// ¿El Código.gs pegado en Apps Script es el cargador seguro (prueba cada versión antes de usarla)? + última falla al cargar
+function estadoCargador_() {
+  let falla = null;
+  try { falla = jsonSeguro_(PropertiesService.getScriptProperties().getProperty('INOFER_CARGA_ERROR'), null); } catch (e) { }
+  let okAt = '';
+  try { okAt = PropertiesService.getScriptProperties().getProperty('INOFER_SRV_OK_AT') || ''; } catch (e) { }
+  return { cargadorSeguro: typeof inoferArmar_ === 'function', cargaError: falla, servidorOkAt: okAt };
+}
+/** errReportar (cualquiera, con o sin sesión), errListar / errResumen / errBorrar (solo admin). */
+function accionErrores(u, body) {
+  const A = ['errReportar', 'errListar', 'errResumen', 'errBorrar'];
+  if (A.indexOf(body.action) === -1) return null;
+  if (body.action === 'errReportar') {
+    let n = 0;
+    try { n = registrarErroresPantalla_(u, body); } catch (e) { return { status: 'error', error: String(e.message || e) }; }
+    return { status: 'ok', guardados: n };
+  }
+  if (!u || u.rol !== 'admin') return { status: 'error', error: 'permiso', area: 'admin' };
+  if (body.action === 'errResumen') {
+    const desde = String(body.desde || '');
+    let nuevos = 0, ultimo = '';
+    leerErrores_(500).forEach(function (x) { if (!ultimo) ultimo = x.fecha; if (!desde || x.fecha > desde) nuevos += x.veces; });
+    return Object.assign({ status: 'ok', nuevos: nuevos, ultimo: ultimo }, estadoCargador_());
+  }
+  if (body.action === 'errListar') return Object.assign({ status: 'ok', errores: leerErrores_(Math.min(Number(body.max) || 1000, ERR_MAX_FILAS)) }, estadoCargador_());
+  if (body.action === 'errBorrar') {
+    const sh = hojaErrores_(); const ult = sh.getLastRow();
+    if (body.todo === true) { if (ult > 1) sh.deleteRows(2, ult - 1); return { status: 'ok', borrados: Math.max(0, ult - 1) }; }
+    const firmas = {}; (body.firmas || []).forEach(function (f) { firmas[String(f)] = true; });
+    if (!Object.keys(firmas).length || ult < 2) return { status: 'ok', borrados: 0 };
+    const col = sh.getRange(2, 10, ult - 1, 1).getValues();
+    let b = 0;
+    for (let i = col.length - 1; i >= 0; i--) if (firmas[String(col[i][0])]) { sh.deleteRow(i + 2); b++; }
+    return { status: 'ok', borrados: b };
+  }
+  return null;
+}
+
+// Envoltorios: si doGet/doPost fallan, el error queda anotado en BD_Errores y se vuelve a lanzar igual que antes
+// (así los equipos lo tratan como siempre: lo que no se guardó queda pendiente y se reintenta).
+function doGet(e) {
+  try { return doGetInterno_(e); }
+  catch (err) { try { registrarErrorServidor_(err, e, 'GET'); } catch (x) { } throw err; }
+}
 function doPost(e) {
+  try { return doPostInterno_(e); }
+  catch (err) { try { registrarErrorServidor_(err, e, 'POST'); } catch (x) { } throw err; }
+}
+
+function doPostInterno_(e) {
   const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
   const cuenta = accionCuenta(body);
   if (cuenta) return respuesta(cuenta);
+  if (body.action === 'errReportar') return respuesta(accionErrores(body.token ? usuarioDeToken(body.token) : null, body));
 
   const u = usuarioDeToken(body.token);
   if (!u) return respuesta({ status: 'error', error: 'auth', authRequired: true });
 
+  const err = accionErrores(u, body);
+  if (err) return respuesta(err);
   const ia = accionIA(u, body);
   if (ia) return respuesta(ia);
   const msg = accionMensajeria(u, body);

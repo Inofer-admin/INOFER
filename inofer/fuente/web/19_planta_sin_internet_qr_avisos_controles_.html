@@ -481,6 +481,7 @@
         else if (acc === 'informe') { $('inoferAvisosPanel').classList.add('hidden'); abrirInforme(); }
         else if (acc === 'gantt') { $('inoferAvisosPanel').classList.add('hidden'); window.inoferRevisarGantt && inoferRevisarGantt(); }
         else if (acc === 'almacen') { $('inoferAvisosPanel').classList.add('hidden'); abrirAlmacen(); }
+        else if (a && typeof a.abrir === 'function') { $('inoferAvisosPanel').classList.add('hidden'); a.abrir(); } // avisos de otras partes que traen su propia acción (ej. 🐞 errores)
       }
 
       // ---------------------------------------------------------------------------------

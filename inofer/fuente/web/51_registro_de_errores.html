@@ -1,0 +1,151 @@
+  <script>
+    // ===== Registro de errores: pantalla del admin (01/12/2026) =====
+    // La captura y el envío están en 00_pagina.html (va primero, para atrapar también los errores al abrir).
+    // Acá: Admin → 🐞 Errores de la app (agrupados por mensaje: veces, equipos, usuarios, versión, última vez)
+    // y aviso en la 🔔 para el admin cuando hay errores nuevos desde la última vez que miró.
+    (function () {
+      const $ = id => document.getElementById(id);
+      const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const toast = m => { try { showToast(m); } catch (e) { } };
+      const sesion = () => (typeof inoferSession !== 'undefined' ? inoferSession : null);
+      const esAdmin = () => !!(sesion() && sesion().rol === 'admin');
+      const enNube = () => typeof cloudApiUrl !== 'undefined' && !!cloudApiUrl && !!sesion() && sesion().modo === 'nube';
+      const api = async body => { const d = await inoferCloudPost(Object.assign({ token: inoferAuthToken() }, body)); if (!d || d.status !== 'ok') throw new Error((d && d.error) || 'Sin respuesta de la nube'); return d; };
+      const VISTO = 'tablero_inyectoras_errores_visto_v1';
+      const visto = () => { try { return localStorage.getItem(VISTO) || ''; } catch (e) { return ''; } };
+      const marcarVisto = iso => { try { localStorage.setItem(VISTO, iso || new Date().toISOString()); } catch (e) { } };
+      const fHora = iso => { try { const d = new Date(iso); return d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return iso || ''; } };
+      const ORIGEN = { pantalla: '🖥️ Pantalla', promesa: '🖥️ Pantalla (espera)', aviso: '📝 Anotado', servidor: '☁️ Servidor' };
+
+      // ---------- aviso en la 🔔 ----------
+      let nuevos = 0, ultimo = '', falla = null;
+      async function revisar() {
+        if (!esAdmin() || !enNube()) { nuevos = 0; return; }
+        try { const d = await api({ action: 'errResumen', desde: visto() }); nuevos = Number(d.nuevos) || 0; ultimo = d.ultimo || ''; falla = d.cargaError || null; } catch (e) { }
+      }
+      window.inoferAvisosExtra = (window.inoferAvisosExtra || []).concat([() => (esAdmin() && falla && falla.mensaje ? [{
+        id: 'err-carga-' + (falla.huella || ''), ico: '☁️', color: 'rose', abrir: () => abrir(),
+        txt: '<b>Una versión nueva del servidor vino con un error</b>', sub: 'La planta sigue con la última que funcionaba · avisale a Claude', acciones: [['errores', 'Ver']]
+      }] : []), () => (esAdmin() && nuevos > 0 ? [{
+        id: 'err-' + ultimo, ico: '🐞', color: 'rose', abrir: () => abrir(),
+        txt: `La app registró <b>${nuevos}</b> error${nuevos > 1 ? 'es' : ''} nuevo${nuevos > 1 ? 's' : ''}`,
+        sub: 'Último: ' + fHora(ultimo) + ' · revisalos antes de que alguien se queje', acciones: [['errores', 'Ver']]
+      }] : [])]);
+      setTimeout(revisar, 20000); setInterval(revisar, 10 * 60000);
+
+      // ---------- agrupar ----------
+      function agrupar(lista) {
+        const G = {};
+        lista.forEach(x => {
+          const k = x.firma || (x.origen + '|' + x.mensaje);
+          const g = G[k] || (G[k] = { firma: k, origen: x.origen, mensaje: x.mensaje, detalle: x.detalle, veces: 0, usuarios: {}, equipos: {}, versiones: {}, donde: {}, primera: x.fecha, ultima: x.fecha });
+          g.veces += x.veces || 1;
+          if (x.usuario) g.usuarios[x.usuario] = 1;
+          if (x.equipo) g.equipos[x.equipo] = 1;
+          if (x.version) g.versiones[x.version] = 1;
+          if (x.donde) g.donde[x.donde] = 1;
+          if (x.fecha < g.primera) g.primera = x.fecha;
+          if (x.fecha > g.ultima) { g.ultima = x.fecha; if (x.detalle) g.detalle = x.detalle; }
+        });
+        return Object.values(G).sort((a, b) => b.ultima.localeCompare(a.ultima));
+      }
+
+      // ---------- ventana ----------
+      let datos = [], dias = 7, estado = null;
+      function ventana() {
+        let w = $('inoferErrores'); if (w) w.remove();
+        w = document.createElement('div'); w.id = 'inoferErrores';
+        w.className = 'fixed inset-0 z-[200] flex items-start justify-center overflow-auto bg-slate-900/60 p-3';
+        w.innerHTML = `<div class="my-4 w-full max-w-4xl rounded-2xl bg-white shadow-2xl">
+          <div class="flex items-center justify-between gap-2 border-b px-5 py-3">
+            <div><div class="text-lg font-black text-slate-800">🐞 Errores de la app</div>
+            <div class="text-xs text-slate-500">Lo que falló en las pantallas de todos los equipos y en el servidor. Se guarda en la hoja BD_Errores (últimos 3000).</div></div>
+            <button class="er-cerrar rounded-lg px-3 py-1 text-xl text-slate-500 hover:bg-slate-100">✕</button></div>
+          <div class="flex flex-wrap items-center gap-2 border-b bg-slate-50 px-5 py-2 text-sm">
+            <span class="text-slate-500">Período:</span>
+            ${[1, 7, 30, 0].map(d => `<button data-dias="${d}" class="er-dias rounded-full border px-3 py-1 ${d === dias ? 'border-slate-800 bg-slate-800 text-white' : 'bg-white'}">${d ? (d === 1 ? 'Hoy' : d + ' días') : 'Todo'}</button>`).join('')}
+            <span class="flex-1"></span>
+            <button class="er-probar rounded-lg border bg-white px-3 py-1" title="Genera un error de prueba en este equipo y lo manda">🧪 Probar</button>
+            <button class="er-recargar rounded-lg border bg-white px-3 py-1">↻ Actualizar</button>
+            <button class="er-borrar-todo rounded-lg border border-rose-200 bg-white px-3 py-1 text-rose-700">🗑️ Borrar todo</button></div>
+          <div class="er-cuerpo p-5 text-sm text-slate-600">Cargando…</div></div>`;
+        document.body.appendChild(w);
+        w.addEventListener('click', e => { if (e.target === w || e.target.closest('.er-cerrar')) w.remove(); });
+        w.querySelectorAll('.er-dias').forEach(b => b.onclick = () => { dias = Number(b.dataset.dias); pintar(w); w.querySelectorAll('.er-dias').forEach(x => { const on = Number(x.dataset.dias) === dias; x.className = 'er-dias rounded-full border px-3 py-1 ' + (on ? 'border-slate-800 bg-slate-800 text-white' : 'bg-white'); }); });
+        w.querySelector('.er-recargar').onclick = () => cargar(w);
+        w.querySelector('.er-probar').onclick = async () => {
+          try { window.inoferError && window.inoferError(new Error('Prueba del registro de errores (tocaste 🧪 Probar)'), 'Admin'); } catch (e) { }
+          const n = window.__inoferErr && window.__inoferErr.enviar ? await window.__inoferErr.enviar() : 0;
+          toast(n ? '🧪 Error de prueba enviado' : '🧪 No se pudo enviar ahora (¿sin internet?); sale solo más tarde');
+          setTimeout(() => cargar(w), 800);
+        };
+        w.querySelector('.er-borrar-todo').onclick = async () => {
+          if (!confirm('¿Borrar TODOS los errores registrados? (no afecta ningún dato de la planta)')) return;
+          try { await api({ action: 'errBorrar', todo: true }); toast('🗑️ Registro de errores vacío'); cargar(w); } catch (e) { toast('No se pudo borrar: ' + e.message); }
+        };
+        return w;
+      }
+      async function cargar(w) {
+        const c = w.querySelector('.er-cuerpo'); c.textContent = 'Cargando…';
+        try { const d = await api({ action: 'errListar', max: 3000 }); datos = d.errores || []; estado = { seguro: d.cargadorSeguro, falla: d.cargaError, okAt: d.servidorOkAt }; pintar(w); marcarVisto(datos[0] ? datos[0].fecha : ''); nuevos = 0; try { window.inoferPintarAvisos && inoferPintarAvisos(); } catch (e) { } }
+        catch (e) { c.innerHTML = `<div class="rounded-lg bg-rose-50 p-3 text-rose-700">No se pudo leer el registro: ${esc(e.message)}</div>`; }
+      }
+      function pintar(w) {
+        const c = w.querySelector('.er-cuerpo');
+        const desde = dias ? new Date(Date.now() - (dias === 1 ? (Date.now() - new Date().setHours(0, 0, 0, 0)) : dias * 86400000)).toISOString() : '';
+        const lista = datos.filter(x => !desde || x.fecha >= desde);
+        const G = agrupar(lista);
+        const vis = visto();
+        // estado del cargador del servidor (Código.gs en Apps Script)
+        let cab = '';
+        if (estado && estado.seguro === false) cab += `<div class="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-900"><b>⚠️ Falta pegar el Código.gs nuevo en Apps Script.</b> Con el actual, si se publica una versión del servidor con un error, se cae la app en toda la planta. Pedile a Claude los pasos (son 5 minutos, una sola vez).</div>`;
+        else if (estado && estado.seguro) cab += `<div class="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-800">🛡️ Cargador seguro activo: cada versión nueva del servidor se prueba antes de usarla${estado.okAt ? ' · última versión buena guardada ' + fHora(estado.okAt) : ''}.</div>`;
+        if (estado && estado.falla && estado.falla.mensaje) cab += `<div class="mb-3 rounded-xl border border-rose-300 bg-rose-50 p-3 text-rose-800"><b>☁️ ${esc(estado.falla.mensaje)}</b><div class="text-xs">${fHora(estado.falla.at)} · La planta sigue funcionando con la última versión buena. Avisale a Claude.</div></div>`;
+        if (!G.length) { c.innerHTML = cab + `<div class="rounded-xl bg-emerald-50 p-6 text-center text-emerald-800"><div class="text-3xl">✅</div><div class="mt-1 font-bold">Sin errores en este período</div><div class="text-xs">Si algo falla en cualquier equipo, aparece acá solo.</div></div>`; return; }
+        const total = G.reduce((a, g) => a + g.veces, 0);
+        const eq = new Set(); lista.forEach(x => x.equipo && eq.add(x.equipo));
+        c.innerHTML = cab + `<div class="mb-3 flex flex-wrap gap-2 text-xs">
+            <span class="rounded-full bg-rose-50 px-3 py-1 font-bold text-rose-700">${total} vez${total === 1 ? '' : 'es'}</span>
+            <span class="rounded-full bg-slate-100 px-3 py-1">${G.length} error${G.length === 1 ? '' : 'es'} distinto${G.length === 1 ? '' : 's'}</span>
+            <span class="rounded-full bg-slate-100 px-3 py-1">${eq.size} equipo${eq.size === 1 ? '' : 's'}</span></div>
+          <div class="space-y-2">${G.map((g, i) => {
+            const nuevo = vis && g.ultima > vis;
+            const us = Object.keys(g.usuarios), vs = Object.keys(g.versiones).sort().reverse(), eqs = Object.keys(g.equipos), dn = Object.keys(g.donde);
+            return `<details class="rounded-xl border ${nuevo ? 'border-rose-300 bg-rose-50/40' : 'bg-white'}">
+              <summary class="flex cursor-pointer flex-wrap items-center gap-2 px-3 py-2">
+                <span class="rounded-full bg-slate-800 px-2 text-xs font-black text-white">×${g.veces}</span>
+                <span class="text-xs text-slate-500">${esc(ORIGEN[g.origen] || g.origen)}</span>
+                ${nuevo ? '<span class="rounded-full bg-rose-600 px-2 text-[11px] font-bold text-white">nuevo</span>' : ''}
+                <span class="min-w-0 flex-1 break-words font-semibold text-slate-800">${esc(g.mensaje)}</span>
+                <span class="text-xs text-slate-500">${fHora(g.ultima)}</span></summary>
+              <div class="space-y-1 border-t px-3 py-2 text-xs text-slate-600">
+                <div><b>Primera vez:</b> ${fHora(g.primera)} · <b>Última:</b> ${fHora(g.ultima)}</div>
+                <div><b>Usuarios:</b> ${esc(us.join(', ') || '—')}</div>
+                <div><b>Equipos:</b> ${esc(eqs.join(' | ') || '—')}</div>
+                <div><b>Versiones:</b> ${esc(vs.join(', ') || '—')}${dn.length ? ` · <b>Pantalla / acción:</b> ${esc(dn.join(', '))}` : ''}</div>
+                ${g.detalle ? `<pre class="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-2 text-[11px] text-slate-100">${esc(g.detalle)}</pre>` : ''}
+                <div class="flex gap-2 pt-1">
+                  <button data-i="${i}" class="er-copiar rounded-lg border px-2 py-1">📋 Copiar para Claude</button>
+                  <button data-i="${i}" class="er-borrar rounded-lg border border-rose-200 px-2 py-1 text-rose-700">✓ Ya está resuelto (borrar)</button></div></div></details>`;
+          }).join('')}</div>`;
+        c.querySelectorAll('.er-copiar').forEach(b => b.onclick = () => {
+          const g = G[Number(b.dataset.i)];
+          const t = `Error de INOFER (×${g.veces}, ${ORIGEN[g.origen] || g.origen})\n${g.mensaje}\nVersiones: ${Object.keys(g.versiones).join(', ')}\nUsuarios: ${Object.keys(g.usuarios).join(', ')}\nEquipos: ${Object.keys(g.equipos).join(' | ')}\nPantalla/acción: ${Object.keys(g.donde).join(', ')}\nPrimera: ${g.primera} · Última: ${g.ultima}\n${g.detalle || ''}`;
+          try { navigator.clipboard.writeText(t).then(() => toast('📋 Copiado: pegalo en el chat con Claude'), () => prompt('Copiá este texto:', t)); } catch (e) { prompt('Copiá este texto:', t); }
+        });
+        c.querySelectorAll('.er-borrar').forEach(b => b.onclick = async () => {
+          const g = G[Number(b.dataset.i)];
+          try { await api({ action: 'errBorrar', firmas: [g.firma] }); datos = datos.filter(x => (x.firma || (x.origen + '|' + x.mensaje)) !== g.firma); pintar(w); toast('✓ Borrado del registro'); } catch (e) { toast('No se pudo borrar: ' + e.message); }
+        });
+      }
+      function abrir() {
+        if (!esAdmin()) { toast('Solo el administrador ve el registro de errores'); return; }
+        try { $('inoferAvisosPanel') && $('inoferAvisosPanel').classList.add('hidden'); } catch (e) { }
+        const w = ventana();
+        if (!enNube()) { w.querySelector('.er-cuerpo').innerHTML = '<div class="rounded-lg bg-amber-50 p-3 text-amber-800">El registro de errores necesita la conexión a la nube.</div>'; return; }
+        try { window.__inoferErr && window.__inoferErr.enviar && window.__inoferErr.enviar(); } catch (e) { }
+        cargar(w);
+      }
+      window.inoferErrores = { abrir, revisar, agrupar, nuevos: () => nuevos };
+    })();
+  </script>

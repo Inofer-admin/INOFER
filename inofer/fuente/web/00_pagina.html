@@ -16,7 +16,88 @@
       try { window.dispatchEvent(new Event('inofer-installed')); } catch (x) {}
     });
   </script>
-  <meta name="inofer-version" content="2026.12.01.02" />
+  <script>
+    // ===== Registro de errores (01/12/2026): va PRIMERO para atrapar también los errores al abrir la app =====
+    // Junta los errores de esta pantalla (sin repetir: cuenta las veces) y los manda a la nube (hoja BD_Errores)
+    // cada 60 s y al cerrar/ocultar la ventana. Lo que no se pudo mandar queda guardado en este equipo y sale después.
+    // No depende de ninguna otra parte de la app: si algo de la app se rompe, esto sigue funcionando.
+    (function () {
+      var CLAVE = 'tablero_inyectoras_errores_pend_v1', MAX = 50;
+      var C = window.__inoferErr = { lista: [], porFirma: {}, enviando: false, ultimoEnvio: '' };
+      try { (JSON.parse(localStorage.getItem(CLAVE) || '[]') || []).slice(0, MAX).forEach(function (x) { if (x && x.firma && x.veces > (x.enviadas || 0)) { C.lista.push(x); C.porFirma[x.firma] = x; } }); } catch (e) { }
+      function version() { try { var m = document.querySelector('meta[name="inofer-version"]'); return m ? m.content : ''; } catch (e) { return ''; } }
+      function donde() {
+        try { var v = document.querySelectorAll('[id^="view"]'); for (var i = 0; i < v.length; i++) if (!v[i].classList.contains('hidden') && v[i].offsetParent !== null) return v[i].id; } catch (e) { }
+        return '';
+      }
+      function equipo() {
+        var u = navigator.userAgent || '', t = /Android/i.test(u) ? 'Android' : /iPhone|iPad/i.test(u) ? 'iPhone' : /Windows/i.test(u) ? 'Windows' : /Mac/i.test(u) ? 'Mac' : /Linux/i.test(u) ? 'Linux' : 'Otro';
+        var b = /Edg\//.test(u) ? 'Edge' : /OPR\//.test(u) ? 'Opera' : /Chrome\//.test(u) ? 'Chrome' : /Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : 'Navegador';
+        var java = /INOFER/i.test(u) || location.hostname === '127.0.0.1' ? ' · programa PC' : '';
+        return t + ' · ' + b + java + ' · ' + (window.innerWidth || 0) + 'px';
+      }
+      // ruido conocido que no es un error de la app
+      var RUIDO = /ResizeObserver loop|^Script error\.?$|chrome-extension:|moz-extension:|safari-(web-)?extension:|Failed to fetch|NetworkError|Load failed|network error|The user aborted|AbortError|The operation was aborted|NotAllowedError|play\(\) request was interrupted/i;
+      function guardar() { try { localStorage.setItem(CLAVE, JSON.stringify(C.lista.filter(function (x) { return x.veces > (x.enviadas || 0); }).slice(-MAX))); } catch (e) { } }
+      function agregar(origen, mensaje, detalle) {
+        try {
+          mensaje = String(mensaje == null ? '' : mensaje).slice(0, 500);
+          if (!mensaje || RUIDO.test(mensaje + ' ' + (detalle || '').slice(0, 300))) return;
+          var firma = origen + '|' + mensaje.replace(/\d+/g, '#').slice(0, 160);
+          var x = C.porFirma[firma];
+          if (x) { x.veces++; x.ultima = new Date().toISOString(); }
+          else {
+            if (C.lista.length >= MAX) return;
+            x = { firma: firma, origen: origen, mensaje: mensaje, detalle: String(detalle || '').slice(0, 2000), version: version(), donde: donde(), equipo: equipo(), veces: 1, enviadas: 0, primera: new Date().toISOString(), ultima: new Date().toISOString() };
+            C.lista.push(x); C.porFirma[firma] = x;
+          }
+          guardar();
+        } catch (e) { }
+      }
+      window.addEventListener('error', function (e) {
+        if (e && e.target && e.target !== window && e.target.tagName) return; // falla al bajar una imagen o un archivo: no es un error del código
+        var er = e && e.error;
+        agregar('pantalla', (e && e.message) || (er && er.message) || 'Error', (er && er.stack) || ((e && e.filename) ? e.filename + ':' + e.lineno + ':' + e.colno : ''));
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e && e.reason;
+        agregar('promesa', (r && r.message) || String(r), (r && r.stack) || '');
+      });
+      /** Para anotar a mano un error atrapado en un try/catch: inoferError(e, 'Gantt: guardar'). */
+      window.inoferError = function (err, lugar) { agregar('aviso', (lugar ? lugar + ': ' : '') + ((err && err.message) || String(err)), (err && err.stack) || ''); };
+      function nube() {
+        try { if (typeof cloudApiUrl !== 'undefined' && cloudApiUrl) return cloudApiUrl; } catch (e) { }
+        try { if (typeof INOFER_NUBE_PREDETERMINADA !== 'undefined' && INOFER_NUBE_PREDETERMINADA) return INOFER_NUBE_PREDETERMINADA; } catch (e) { }
+        try { return localStorage.getItem('tablero_inyectoras_cloud_url') || ''; } catch (e) { return ''; }
+      }
+      function token() { try { return typeof inoferAuthToken === 'function' ? (inoferAuthToken() || '') : ''; } catch (e) { return ''; } }
+      /** Manda lo pendiente. Devuelve una promesa con la cantidad enviada (nunca falla). */
+      function enviar(alCerrar) {
+        var url = nube();
+        var pend = C.lista.filter(function (x) { return x.veces > (x.enviadas || 0); });
+        if (!url || !pend.length || C.enviando || (navigator.onLine === false)) return Promise.resolve(0);
+        var lote = pend.slice(0, 30).map(function (x) { return { origen: x.origen, mensaje: x.mensaje, detalle: x.detalle, version: x.version, donde: x.donde, equipo: x.equipo, veces: x.veces - (x.enviadas || 0) }; });
+        var marcas = pend.slice(0, 30).map(function (x) { return [x, x.veces]; });
+        C.enviando = true;
+        var cuerpo = JSON.stringify({ action: 'errReportar', token: token(), errores: lote });
+        return fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: cuerpo, keepalive: !!alCerrar && cuerpo.length < 60000 })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            C.enviando = false;
+            if (!d || d.status !== 'ok') return 0;
+            marcas.forEach(function (m) { m[0].enviadas = m[1]; });
+            C.ultimoEnvio = new Date().toISOString(); guardar();
+            return lote.length;
+          }, function () { C.enviando = false; return 0; });
+      }
+      C.enviar = enviar;
+      setTimeout(function () { enviar(); }, 15000);
+      setInterval(function () { enviar(); }, 60000);
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') enviar(true); });
+      window.addEventListener('online', function () { setTimeout(function () { enviar(); }, 3000); });
+    })();
+  </script>
+  <meta name="inofer-version" content="2026.12.01.03" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
