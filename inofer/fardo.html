@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>INOFER · Fardo</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f1f5f9; color: #0f172a; font: 15px/1.4 Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; }
+  .lbl { font-size: 11px; font-weight: 600; color: #475569; letter-spacing: .3px; }
+  .val { font-size: 18px; font-weight: 800; }
+  .card { background: #fff; border-radius: 14px; padding: 14px 16px; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .btn { min-height: 52px; border-radius: 12px; background: #0f172a; color: #fff; font-size: 16px; font-weight: 800; display: flex; align-items: center; justify-content: center; text-decoration: none; padding: 0 16px; text-align: center; }
+</style>
+</head>
+<body>
+<main id="app"><p style="padding:24px">Cargando…</p></main>
+<script>
+  // Ficha pública de un fardo de material (QR de la etiqueta). Los datos van en el fragmento (#d=…), no llegan a ningún servidor.
+  // Si este equipo tiene la sesión de INOFER iniciada, abre directo el fardo en la app (ver kilos actuales y retirar).
+  (function () {
+    var app = document.getElementById('app');
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function leer() {
+      var h = location.hash.replace(/^#/, ''); var m = /(?:^|&)d=([^&]+)/.exec(h); if (!m) return null;
+      try { var b = m[1].replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) b += '='; return JSON.parse(decodeURIComponent(escape(atob(b)))); } catch (e) { return null; }
+    }
+    var d = leer();
+    if (!d || !d.m) { app.innerHTML = '<div style="padding:32px 20px"><h1 style="font-size:22px">INOFER</h1><p>Este código no tiene datos del fardo o no se pudo leer. Escanealo de nuevo.</p></div>'; return; }
+    var urlApp = location.href.split('#')[0].split('?')[0].replace(/fardo\.html$/, 'index.html') + '?fardo=' + encodeURIComponent(d.id || '') + '&mat=' + encodeURIComponent(d.m) + '&nfardo=' + encodeURIComponent(d.n || '');
+    var conSesion = false;
+    try { var s = JSON.parse(localStorage.getItem('tablero_inyectoras_session_v1') || 'null'); conSesion = !!(s && s.recordar === true && s.usuario); } catch (e) { } // "Mantener la sesión iniciada"
+    if (conSesion && !/[?&]ficha=1/.test(location.search)) { location.replace(urlApp); return; }
+    var n = function (x) { return (Number(x) || 0).toLocaleString('es-AR', { maximumFractionDigits: 1 }); };
+    var f = function (iso) { return iso ? String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7) + '/' + String(iso).slice(0, 4) : '—'; };
+    var tipo = d.g ? '♻️ Recuperado ' + d.g + '°' : 'Material nuevo';
+    document.title = 'INOFER · Fardo ' + d.m + ' N° ' + (d.n || '');
+    app.innerHTML =
+      '<div style="padding:22px 20px 26px;background:#0f172a;color:#fff;display:flex;flex-direction:column;gap:6px">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between"><span style="font-size:18px;font-weight:900;letter-spacing:2px">INOFER</span><span style="font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;background:' + (d.g ? '#365314' : '#0c4a6e') + '">' + esc(tipo) + '</span></div>' +
+      '<span style="font-size:12px;color:#cbd5e1;margin-top:8px">Fardo de material</span>' +
+      '<span style="font-size:38px;font-weight:900;line-height:1.05">' + esc(d.m) + '</span>' +
+      '<span style="font-size:30px;font-weight:900;color:#fde68a">N° ' + esc(d.n || '—') + '</span></div>' +
+      '<div style="padding:16px;display:flex;flex-direction:column;gap:12px;flex-grow:1">' +
+      '<div class="card grid2">' +
+      '<div><div class="lbl">PESO AL INGRESAR</div><div class="val">' + n(d.k) + ' kg</div></div>' +
+      '<div><div class="lbl">N° DE ANÁLISIS</div><div class="val">' + esc(d.an || '—') + '</div></div>' +
+      '<div><div class="lbl">FECHA DE INGRESO</div><div class="val">' + f(d.fe) + '</div></div>' +
+      '<div><div class="lbl">TIPO</div><div class="val" style="font-size:15px">' + esc(tipo) + '</div></div></div>' +
+      '<p style="font-size:12px;color:#475569;text-align:center;margin:2px 0">Datos del momento en que se imprimió la etiqueta. Los kilos que quedan y los retiros se ven en la app.</p>' +
+      '</div><div style="padding:14px 16px 22px"><a class="btn" href="' + esc(urlApp) + '">Abrir en INOFER: kilos actuales y retirar</a></div>';
+  })();
+</script>
+</body>
+</html>
