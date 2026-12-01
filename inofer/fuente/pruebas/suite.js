@@ -1940,7 +1940,7 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
         fs.writeFileSync(srvFile, '// INOFER_SERVIDOR_OK\nfunction doGet( {\n');
         await run(reiniciar);
         const ping = await A.evaluate(async () => (await inoferCloudPost({ action: 'errResumen', token: inoferAuthToken() })));
-        ok(ping.status === 'ok' && ping.cargadorSeguro === true && ping.cargaError && /no arranca/.test(ping.cargaError.mensaje), 'con un servidor roto la app no siguió funcionando o no avisó: ' + JSON.stringify(ping).slice(0, 300));
+        ok(ping.status === 'ok' && ping.cargadorSeguro === true && ping.cargadorPegado === true && ping.cargaError && /no arranca/.test(ping.cargaError.mensaje), 'con un servidor roto la app no siguió funcionando o no avisó: ' + JSON.stringify(ping).slice(0, 300));
         const est = JSON.parse(await pedir('/__state'));
         const copia = (est.sheets.BD_Servidor || [[]])[0].join('');
         ok(copia.length > 10000 && copia.indexOf('function doGet( {') === -1, 'la copia buena se pisó con la rota');

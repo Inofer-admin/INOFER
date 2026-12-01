@@ -2801,7 +2801,11 @@ function estadoCargador_() {
   try { falla = jsonSeguro_(PropertiesService.getScriptProperties().getProperty('INOFER_CARGA_ERROR'), null); } catch (e) { }
   let okAt = '';
   try { okAt = PropertiesService.getScriptProperties().getProperty('INOFER_SRV_OK_AT') || ''; } catch (e) { }
-  return { cargadorSeguro: typeof inoferArmar_ === 'function', cargaError: falla, servidorOkAt: okAt };
+  let seguro = false;
+  try { seguro = typeof inoferArmar_ === 'function' || typeof globalThis.inoferArmar_ === 'function'; } catch (e) { }
+  // "pegado": el Código.gs nuevo corrió al menos una vez (deja la huella), aunque sea desde el editor.
+  // Si está pegado pero este pedido NO lo usa, la app sigue con la implementación vieja: falta "Nueva versión".
+  return { cargadorSeguro: seguro, cargadorPegado: !!okAt, cargaError: falla, servidorOkAt: okAt };
 }
 /** errReportar (cualquiera, con o sin sesión), errListar / errResumen / errBorrar (solo admin). */
 function accionErrores(u, body) {
