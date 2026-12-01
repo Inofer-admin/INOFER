@@ -1,0 +1,256 @@
+  <script>
+    // ===== Etiquetas de fardos de material con QR (01/12/2026, opción B 10×15 cm + QR 3 elegidas por el usuario) =====
+    // El QR abre fardo.html#d=… (ficha pública, como las etiquetas de lote). Si ese celular tiene la sesión de INOFER
+    // guardada ("Mantener la sesión iniciada"), fardo.html pasa directo a la app con ?fardo=<id>&mat=<material> y se abre
+    // la tarjeta del fardo con los kilos que quedan y los botones para retirarlo.
+    (function () {
+      const $ = id => document.getElementById(id);
+      const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const n1 = v => (Math.round((Number(v) || 0) * 10) / 10).toLocaleString('es-AR');
+      const fDia = iso => iso ? String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7) + '/' + String(iso).slice(0, 4) : '—';
+      const toast = t => { try { showToast(t); } catch (e) { } };
+      const BASE = () => (/github\.io$/.test(location.hostname) ? location.origin + location.pathname.replace(/index\.html$/, '').replace(/[^/]*$/, '') : 'https://inofer-admin.github.io/INOFER/inofer/');
+      const b64 = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const stock = () => (window.inoferModLocal && inoferModLocal('stock')) || { materiales: {} };
+      const kgDisp = f => (window.inoferKgFardo ? inoferKgFardo(f) : Number(f.kg) || 0);
+      const sesion = () => (typeof inoferSession !== 'undefined' ? inoferSession : null);
+      const esAdmin = () => !!(sesion() && sesion().rol === 'admin');
+      const can = (a, l) => { try { return typeof inoferCan === 'function' ? inoferCan(a, l) : true; } catch (e) { return false; } };
+      const puede = k => { try { return typeof inoferPuede === 'function' ? inoferPuede(k) : true; } catch (e) { return false; } };
+      const verStock = () => esAdmin() || ((can('ordenes', 'view') || can('catalogo', 'view')) && puede('stock_ver'));
+      const editStock = () => esAdmin() || ((can('ordenes', 'edit') || can('catalogo', 'edit')) && puede('stock_editar'));
+      const tipoTxt = f => f.origen === 'recuperado' ? `♻ RECUPERADO ${f.grado || ''}°` : 'MATERIAL NUEVO';
+
+      // ---------- la etiqueta ----------
+      function urlFicha(mat, f) {
+        const d = { m: mat, n: f.numero, id: f.id, k: f.kg, an: f.analisis || '', fe: f.fecha || '', g: f.origen === 'recuperado' ? (f.grado || 1) : 0 };
+        Object.keys(d).forEach(k => { if (d[k] === '' || d[k] == null || d[k] === 0) delete d[k]; });
+        return BASE() + 'fardo.html#d=' + b64(JSON.stringify(d));
+      }
+      function svgQr(txt) {
+        const q = window.inoferQR(txt, 'M'), n = q.getModuleCount(), m = 2; let p = '';
+        for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) p += 'M' + (c + m) + ' ' + (r + m) + 'h1v1h-1z';
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 2 * m} ${n + 2 * m}" width="100%" height="100%" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${p}" fill="#000"/></svg>`;
+      }
+      const tamMat = s => { const L = String(s).length; return L <= 6 ? 22 : L <= 9 ? 16 : L <= 13 ? 12 : 9; }; // mm
+      function etiqueta(mat, f) {
+        return `<div class="et">
+          <div class="cab"><b>INOFER · FARDO DE MATERIAL</b><span>${esc(fDia(f.fecha))}</span></div>
+          <div class="mat" style="font-size:${tamMat(mat)}mm">${esc(String(mat).toUpperCase())}</div>
+          <div class="num">N° ${esc(f.numero)}</div>
+          <div class="tipo${f.origen === 'recuperado' ? ' rec' : ''}">${esc(tipoTxt(f))}</div>
+          <div class="qr">${svgQr(urlFicha(mat, f))}</div>
+          <div class="dat"><div><span>PESO</span><b>${esc(n1(f.kg))} kg</b></div><div><span>ANÁLISIS</span><b>${esc(f.analisis || '—')}</b></div><div><span>INGRESO</span><b>${esc(fDia(f.fecha))}</b></div></div>
+          <div class="pie">Escaneá con el celular: ver los kilos que quedan y retirarlo</div>
+        </div>`;
+      }
+      const ESTILO = `*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        .et{width:100mm;height:150mm;padding:4mm 5mm;display:flex;flex-direction:column;align-items:center;text-align:center;overflow:hidden;background:#fff;page-break-inside:avoid;break-inside:avoid}
+        .cab{width:100%;display:flex;justify-content:space-between;align-items:center;border-bottom:.6mm solid #000;padding-bottom:1.5mm;font-size:3.3mm}
+        .mat{font-weight:900;line-height:1;margin-top:3mm;letter-spacing:.3mm;max-width:100%;overflow-wrap:anywhere}
+        .num{font-size:21mm;font-weight:900;line-height:1;margin-top:1.5mm}
+        .tipo{margin-top:2mm;border:.4mm solid #000;border-radius:1mm;padding:.6mm 3mm;font-size:3.6mm;font-weight:700}
+        .tipo.rec{background:#000;color:#fff}
+        .qr{width:54mm;height:54mm;margin-top:3mm}
+        .dat{width:100%;display:grid;grid-template-columns:1fr 1.3fr 1fr;border:.4mm solid #000;margin-top:3mm}
+        .dat div{padding:1.2mm 1mm;border-left:.4mm solid #000}.dat div:first-child{border-left:0}
+        .dat span{display:block;font-size:2.6mm;color:#333}.dat b{display:block;font-size:4.2mm;overflow-wrap:anywhere}
+        .pie{margin-top:auto;font-size:2.8mm;color:#222}
+        .a4{display:grid;grid-template-columns:100mm 100mm;gap:0 4mm;justify-content:center}
+        .pag{page-break-after:always;break-after:page}.pag:last-child{page-break-after:auto;break-after:auto}
+        @media screen{body{background:#e2e8f0;padding:4mm}.et{outline:.3mm dashed #94a3b8;margin:0 auto 4mm}}`;
+      function htmlHoja(lista, formato) {
+        // lista = [{mat, f}] (ya con las copias repetidas)
+        let cuerpo = '';
+        if (formato === 'a4') { for (let i = 0; i < lista.length; i += 2) cuerpo += `<div class="pag a4">${lista.slice(i, i + 2).map(x => etiqueta(x.mat, x.f)).join('')}</div>`; }
+        else cuerpo = lista.map(x => `<div class="pag">${etiqueta(x.mat, x.f)}</div>`).join('');
+        const page = formato === 'a4' ? '@page{size:A4;margin:6mm}' : '@page{size:100mm 150mm;margin:0}';
+        return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Etiquetas de fardos</title><style>${page}${ESTILO}</style></head><body>${cuerpo}</body></html>`;
+      }
+      function imprimir(html) {
+        let f = $('inoferFardoFrame'); if (f) f.remove();
+        f = document.createElement('iframe'); f.id = 'inoferFardoFrame'; f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
+        f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+        setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('No se pudo abrir la impresión'); } }, 350);
+      }
+
+      // ---------- ventana para elegir qué fardos imprimir ----------
+      const KEY = 'tablero_inyectoras_etiq_fardos_v1';
+      let pref = { formato: 'una', copias: 1 }; try { Object.assign(pref, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
+      let st = null;
+      function materiales() { const M = stock().materiales || {}; return Object.keys(M).filter(k => (M[k].fardos || []).length).sort(); }
+      function fardosDe(mat) { return (((stock().materiales || {})[mat] || {}).fardos || []).slice().sort((a, b) => (b.numero || 0) - (a.numero || 0)); }
+      function abrir(opc) {
+        opc = opc || {};
+        if (!verStock()) { toast('Tu usuario no puede ver el stock'); return; }
+        if (!window.inoferQR) { toast('Falta el generador de QR'); return; }
+        const mats = materiales();
+        const mat = opc.material && mats.includes(opc.material) ? opc.material : mats[0];
+        if (!mat) { toast('Todavía no hay fardos cargados'); return; }
+        const L = fardosDe(mat);
+        const sel = new Set(opc.ids && opc.ids.length ? opc.ids : L.filter(f => !f.retiro).map(f => f.id));
+        st = { mat, sel, verRet: !!opc.verRet, titulo: opc.titulo || '' };
+        pintar();
+      }
+      function pintar() {
+        let w = $('inoferEtqFardos'); if (!w) { w = document.createElement('div'); w.id = 'inoferEtqFardos'; w.className = 'fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/80 p-3'; document.body.appendChild(w); }
+        const L = fardosDe(st.mat), vis = L.filter(f => st.verRet || !f.retiro || st.sel.has(f.id));
+        const elegidos = L.filter(f => st.sel.has(f.id));
+        const total = elegidos.length * pref.copias;
+        const prev = elegidos[0] ? htmlHoja([{ mat: st.mat, f: elegidos[0] }], 'una') : '';
+        w.innerHTML = `<div class="w-full max-w-4xl max-h-[94vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-4 text-slate-100 shadow-2xl">
+          <div class="flex items-start gap-3"><div><div class="text-lg font-black">🏷️ Etiquetas de fardos (10 × 15 cm)</div>
+            ${st.titulo ? `<div class="mt-0.5 text-sm font-bold text-teal-300">${esc(st.titulo)}</div>` : ''}
+            <div class="text-xs text-slate-400">El QR abre la ficha del fardo; en un celular con la sesión de INOFER guardada abre el fardo en la app para retirarlo.</div></div>
+            <button type="button" class="ef-x ml-auto rounded-lg border border-slate-600 px-2.5 py-1 text-sm">✕</button></div>
+          <div class="mt-3 grid gap-4 md:grid-cols-[1fr_250px]">
+            <div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <select class="ef-mat rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-bold">${materiales().map(m => `<option ${m === st.mat ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
+                <button type="button" class="ef-todos rounded-lg border border-slate-600 px-2 py-1">Todos en depósito</button>
+                <button type="button" class="ef-ning rounded-lg border border-slate-600 px-2 py-1">Ninguno</button>
+                <label class="ml-auto flex items-center gap-1.5 text-slate-300"><input type="checkbox" class="ef-ret h-4 w-4" ${st.verRet ? 'checked' : ''}> Ver retirados</label>
+              </div>
+              <div class="mt-2 max-h-[46vh] overflow-y-auto rounded-xl border border-slate-800">
+                ${vis.length ? `<table class="w-full text-xs"><tbody>${vis.map(f => `<tr class="border-t border-slate-800 first:border-0 ${st.sel.has(f.id) ? 'bg-teal-500/10' : ''}">
+                  <td class="py-1.5 pl-2 w-7"><input type="checkbox" class="ef-f h-4 w-4" data-id="${esc(f.id)}" ${st.sel.has(f.id) ? 'checked' : ''}></td>
+                  <td class="py-1.5 pr-2 font-black text-white">N° ${esc(f.numero)}</td>
+                  <td class="pr-2">${f.origen === 'recuperado' ? `<span class="text-lime-300">♻️ Recup. ${f.grado || ''}°</span>` : '<span class="text-sky-300">Nuevo</span>'}</td>
+                  <td class="pr-2 text-slate-300">${esc(f.analisis || '—')}</td>
+                  <td class="pr-2 text-right font-bold">${n1(f.kg)} kg</td>
+                  <td class="pr-2 text-slate-400">${fDia(f.fecha)}</td>
+                  <td class="pr-2">${f.retiro ? `<span class="text-orange-300">retirado</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="p-3 text-slate-400">No hay fardos en el depósito.</div>'}
+              </div>
+              <div class="mt-3 flex flex-wrap items-center gap-3 text-xs">
+                <span class="text-slate-400">Imprimir en:</span>
+                <label class="flex items-center gap-1.5"><input type="radio" name="efFmt" value="una" ${pref.formato !== 'a4' ? 'checked' : ''}> Etiquetadora 10 × 15 cm</label>
+                <label class="flex items-center gap-1.5"><input type="radio" name="efFmt" value="a4" ${pref.formato === 'a4' ? 'checked' : ''}> Hoja A4 (2 por hoja)</label>
+                <label class="flex items-center gap-1.5">Copias de cada una <select class="ef-cop rounded-lg border border-slate-700 bg-slate-950 px-1.5 py-1">${[1, 2, 3, 4].map(n => `<option ${n === pref.copias ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+              </div>
+              <div class="mt-2 text-[11px] text-slate-500">Consejo: en depósito conviene etiqueta sintética (polipropileno) o la hoja dentro de un folio plástico; 2 copias = una de cada lado del fardo.</div>
+            </div>
+            <div>
+              <div class="text-[11px] font-bold uppercase text-slate-500">Así queda</div>
+              ${prev ? `<iframe title="Vista previa de la etiqueta" class="mt-1 w-full rounded-xl bg-white" style="height:370px;border:0" srcdoc="${esc(prev.replace('@page{size:100mm 150mm;margin:0}', '').replace('body{background:#e2e8f0;padding:4mm}', 'body{background:#fff;padding:0;zoom:.62}'))}"></iframe>` : '<div class="mt-1 rounded-xl border border-dashed border-slate-700 p-6 text-center text-xs text-slate-500">Elegí al menos un fardo</div>'}
+            </div>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
+            <span class="mr-auto text-xs text-slate-400">${elegidos.length} fardo${elegidos.length === 1 ? '' : 's'} · ${total} etiqueta${total === 1 ? '' : 's'}${pref.formato === 'a4' ? ' · ' + Math.ceil(total / 2) + ' hoja' + (Math.ceil(total / 2) === 1 ? '' : 's') + ' A4' : ''}</span>
+            <button type="button" class="ef-x rounded-lg border border-slate-600 px-3 py-2 text-sm font-bold">Cerrar</button>
+            <button type="button" class="ef-imp rounded-lg bg-teal-500 px-4 py-2 text-sm font-black text-slate-950 ${elegidos.length ? '' : 'opacity-50'}">🖨️ Imprimir ${total || ''}</button>
+          </div></div>`;
+        if (!w.__ok) {
+          w.__ok = true;
+          w.addEventListener('click', e => {
+            if (e.target === w) { cerrar(); return; }
+            const b = e.target.closest('button'); if (!b) return;
+            if (b.classList.contains('ef-x')) cerrar();
+            else if (b.classList.contains('ef-todos')) { st.sel = new Set(fardosDe(st.mat).filter(f => !f.retiro).map(f => f.id)); pintar(); }
+            else if (b.classList.contains('ef-ning')) { st.sel = new Set(); pintar(); }
+            else if (b.classList.contains('ef-imp')) imprimirElegidos();
+          });
+          w.addEventListener('change', e => {
+            const t = e.target;
+            if (t.classList.contains('ef-f')) { if (t.checked) st.sel.add(t.dataset.id); else st.sel.delete(t.dataset.id); pintar(); }
+            else if (t.classList.contains('ef-mat')) { st.mat = t.value; st.sel = new Set(fardosDe(st.mat).filter(f => !f.retiro).map(f => f.id)); pintar(); }
+            else if (t.classList.contains('ef-ret')) { st.verRet = t.checked; pintar(); }
+            else if (t.name === 'efFmt') { pref.formato = t.value; guardarPref(); pintar(); }
+            else if (t.classList.contains('ef-cop')) { pref.copias = Math.max(1, Math.min(4, Number(t.value) || 1)); guardarPref(); pintar(); }
+          });
+        }
+      }
+      const guardarPref = () => { try { localStorage.setItem(KEY, JSON.stringify(pref)); } catch (e) { } };
+      const cerrar = () => { const w = $('inoferEtqFardos'); if (w) w.remove(); st = null; };
+      function listaImprimir() {
+        if (!st) return [];
+        const out = []; fardosDe(st.mat).filter(f => st.sel.has(f.id)).reverse().forEach(f => { for (let i = 0; i < pref.copias; i++) out.push({ mat: st.mat, f }); });
+        return out;
+      }
+      function imprimirElegidos(soloHtml) {
+        const L = listaImprimir(); if (!L.length) { toast('Elegí al menos un fardo'); return ''; }
+        const html = htmlHoja(L, pref.formato === 'a4' ? 'a4' : 'una');
+        if (soloHtml) return html;
+        imprimir(html); return html;
+      }
+      // después de un ingreso de fardos (lo llama la parte 19)
+      window.inoferOfrecerEtiquetasFardos = (mat, ids) => { try { if (!ids || !ids.length) return; abrir({ material: mat, ids, titulo: `✓ ${ids.length} fardo${ids.length === 1 ? '' : 's'} de ${mat} ingresado${ids.length === 1 ? '' : 's'}: ¿imprimís las etiquetas?` }); } catch (e) { } };
+
+      // ---------- al escanear: ?fardo=<id>&mat=<material> ----------
+      (function () {
+        try {
+          const p = new URLSearchParams(location.search);
+          const id = p.get('fardo'), mat = p.get('mat');
+          if (id || mat) {
+            sessionStorage.setItem('inoferFardoPend', JSON.stringify({ id, mat, n: p.get('nfardo') || '', at: Date.now() }));
+            ['fardo', 'mat', 'nfardo'].forEach(k => p.delete(k));
+            history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '') + location.hash);
+          }
+        } catch (e) { }
+      })();
+      function buscar(q) {
+        const M = stock().materiales || {};
+        const claves = Object.keys(M); const mk = claves.find(k => k === q.mat) || claves.find(k => k.toUpperCase() === String(q.mat || '').toUpperCase());
+        const enMat = mk ? (M[mk].fardos || []) : [];
+        let f = enMat.find(x => x.id === q.id) || (q.n ? enMat.find(x => String(x.numero) === String(q.n)) : null);
+        if (!f) for (const k of claves) { const x = (M[k].fardos || []).find(y => y.id === q.id); if (x) return { mat: k, f: x }; }
+        return f ? { mat: mk, f } : null;
+      }
+      function tarjeta(mat, f) {
+        const v = $('inoferFardoQr'); if (v) v.remove();
+        const w = document.createElement('div'); w.id = 'inoferFardoQr'; w.className = 'fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/80 p-3';
+        const kg = kgDisp(f), edit = editStock(), ret = f.retiro;
+        const parc = (f.parciales || []).reduce((a, p) => a + (Number(p.kg) || 0), 0);
+        w.innerHTML = `<div class="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl">
+          <div class="flex items-center gap-2"><span class="text-xs font-bold text-slate-400">📷 FARDO ESCANEADO</span><button type="button" class="fq-x ml-auto rounded-lg border border-slate-600 px-2.5 py-1 text-sm">✕</button></div>
+          <div class="mt-2 text-3xl font-black leading-none">${esc(mat)}</div>
+          <div class="text-4xl font-black text-amber-200">N° ${esc(f.numero)}</div>
+          <div class="mt-1 text-xs">${f.origen === 'recuperado' ? `<span class="rounded bg-lime-500/20 px-2 py-0.5 font-bold text-lime-200">♻️ Recuperado ${f.grado || ''}°</span>` : '<span class="rounded bg-sky-500/20 px-2 py-0.5 font-bold text-sky-200">Material nuevo</span>'}</div>
+          <div class="mt-4 grid grid-cols-2 gap-3 text-sm">
+            <div class="rounded-xl bg-slate-800 p-3"><div class="text-[10px] font-bold uppercase text-slate-400">Quedan</div><div class="text-2xl font-black ${ret ? 'text-slate-400' : 'text-teal-300'}">${ret ? '0' : n1(kg)} kg</div>${parc && !ret ? `<div class="text-[11px] text-slate-400">de ${n1(f.kg)} · sacaron ${n1(parc)}</div>` : ''}</div>
+            <div class="rounded-xl bg-slate-800 p-3"><div class="text-[10px] font-bold uppercase text-slate-400">Análisis</div><div class="text-lg font-black">${esc(f.analisis || '—')}</div><div class="text-[11px] text-slate-400">ingresó ${fDia(f.fecha)}</div></div>
+          </div>
+          <div class="mt-3 rounded-xl ${ret ? 'bg-orange-500/15 text-orange-200' : 'bg-teal-500/10 text-teal-200'} p-3 text-sm font-bold">${ret ? `Retirado el ${fDia(ret.fecha)}${ret.maquina ? ' → ' + esc(ret.maquina) : ''}${ret.por ? ` · ${esc(ret.por)}` : ''}` : '✓ En el depósito'}</div>
+          <div class="mt-4 grid gap-2">
+            ${!ret && edit ? `<button type="button" class="fq-ret min-h-[52px] rounded-xl bg-orange-500 text-base font-black text-slate-950">📤 Retirar entero (a una máquina)</button>
+            <button type="button" class="fq-par min-h-[48px] rounded-xl border border-orange-400 text-base font-bold text-orange-200">✂️ Retirar algunos kilos</button>` : ''}
+            ${!edit ? '<div class="text-xs text-slate-400">Tu usuario puede ver el stock pero no retirar fardos.</div>' : ''}
+            <button type="button" class="fq-ver min-h-[44px] rounded-xl border border-slate-600 text-sm font-bold">Ver todos los fardos de ${esc(mat)}</button>
+          </div></div>`;
+        document.body.appendChild(w);
+        const irVentana = clase => {
+          w.remove();
+          try { if (typeof switchTab === 'function') switchTab('stock'); } catch (e) { }
+          setTimeout(() => {
+            if (!window.inoferVerFardos) return;
+            inoferVerFardos(mat);
+            setTimeout(() => {
+              const b = clase ? document.querySelector(`.${clase}[data-id="${CSS.escape(f.id)}"]`) : document.querySelector(`[data-id="${CSS.escape(f.id)}"]`);
+              const tr = b && b.closest('tr'); if (tr) { tr.style.outline = '2px solid #fbbf24'; tr.scrollIntoView({ block: 'center' }); }
+              if (b && clase) b.click();
+            }, 150);
+          }, 200);
+        };
+        w.addEventListener('click', e => {
+          if (e.target === w) { w.remove(); return; }
+          const b = e.target.closest('button'); if (!b) return;
+          if (b.classList.contains('fq-x')) w.remove();
+          else if (b.classList.contains('fq-ret')) irVentana('stf-retirar');
+          else if (b.classList.contains('fq-par')) irVentana('stf-parcial');
+          else if (b.classList.contains('fq-ver')) irVentana('');
+        });
+      }
+      function resolverEscaneo() {
+        let q = null; try { q = JSON.parse(sessionStorage.getItem('inoferFardoPend') || 'null'); } catch (e) { }
+        if (!q || !sesion()) return;
+        if (!verStock()) { sessionStorage.removeItem('inoferFardoPend'); toast('Tu usuario no puede ver el stock de materiales'); return; }
+        const r = buscar(q);
+        if (!r && Date.now() - q.at < 20000) return; // todavía no llegó el stock de la nube
+        sessionStorage.removeItem('inoferFardoPend');
+        if (!r) { toast(`No encontré el fardo${q.n ? ' N° ' + q.n : ''} de ${q.mat || 'ese material'} (¿lo borraron?)`); return; }
+        tarjeta(r.mat, r.f);
+      }
+      setInterval(() => { try { resolverEscaneo(); } catch (e) { } }, 1500);
+
+      window.inoferEtiquetasFardos = Object.assign(abrir, { etiqueta, htmlHoja, urlFicha, imprimirElegidos, abrirTarjeta: (mat, id) => { const r = buscar({ mat, id }); if (r) tarjeta(r.mat, r.f); return !!r; }, resolverEscaneo });
+    })();
+  </script>

@@ -902,6 +902,7 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
         f = v.querySelector('.st-form-fardos'); const r2 = f.querySelector('[name="origen"][value="r2"]'); r2.checked = true; r2.dispatchEvent(new Event('change', { bubbles: true }));
         const anOpc = !f.querySelector('[name="analisis"]').required;
         f.querySelector('[name="clave"]').value = 'ALSI-PRUEBA'; f.querySelector('[name="analisis"]').value = 'AN-78'; f.querySelector('[name="kg"]').value = '500'; f.requestSubmit(); await esperar(200);
+        await esperar(500); { const e = document.getElementById('inoferEtqFardos'); if (e) e.remove(); }
         const d = D => inoferModLocal('stock').materiales['ALSI-PRUEBA'];
         const antes = { n: d().fardos.length, nums: d().fardos.map(x => x.numero).join(','), movs: d().movimientos.map(m => m.kg).join(',') };
         const fila = [...v.querySelectorAll('.st-fardos')].find(b => b.dataset.k === 'ALSI-PRUEBA'); const celda = fila ? fila.textContent.replace(/\s+/g, ' ') : '';
@@ -1046,6 +1047,45 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(r.std === 0.5, 'estándar del desgasificado: ' + r.std);
       ok(r.a1 === '0,0.5,1,0,0,0,0' && r.a2 === '0,1.5,0,0,0,0,0' && r.n2 === 0 && r.a1b === r.a1 && r.n, 'migración: ' + JSON.stringify(r));
     });
+    await prueba('Etiquetas de fardos 10×15 con QR: hoja, ficha pública y escanear abre el fardo para retirarlo', async () => {
+      const r = await A.evaluate(async () => {
+        const w8 = ms => new Promise(res => setTimeout(res, ms));
+        const S = inoferModLocal('stock'); S.materiales = S.materiales || {};
+        S.materiales['ZZETQ'] = { movimientos: [], fardos: [
+          { id: 'fd-zz-1', numero: 1, analisis: 'AN-77', kg: 976, fecha: '2026-11-30', origen: 'nuevo', parciales: [{ id: 'p1', kg: 406, fecha: '2026-12-01' }] },
+          { id: 'fd-zz-2', numero: 2, analisis: '', kg: 500, fecha: '2026-12-01', origen: 'recuperado', grado: 2 },
+          { id: 'fd-zz-3', numero: 3, analisis: 'AN-77', kg: 900, fecha: '2026-11-01', origen: 'nuevo', retiro: { fecha: '2026-11-20', maquina: '200V' } }] };
+        const out = {};
+        inoferEtiquetasFardos({ material: 'ZZETQ' }); await w8(150);
+        const w = document.getElementById('inoferEtqFardos');
+        out.ventana = !!w; out.marcados = [...w.querySelectorAll('.ef-f:checked')].map(x => x.dataset.id).sort();
+        out.preview = !!w.querySelector('iframe[srcdoc]');
+        const html = inoferEtiquetasFardos.imprimirElegidos(true);
+        out.ets = (html.match(/class="et"/g) || []).length; out.svg = (html.match(/<svg/g) || []).length;
+        out.recup = /RECUPERADO 2°/.test(html); out.pagina = /size:100mm 150mm/.test(html);
+        out.url = inoferEtiquetasFardos.urlFicha('ZZETQ', S.materiales['ZZETQ'].fardos[0]);
+        const h = out.url.split('#d=')[1].replace(/-/g, '+').replace(/_/g, '/'); out.d = JSON.parse(decodeURIComponent(escape(atob(h + '==='.slice((h.length + 3) % 4)))));
+        w.querySelector('.ef-x').click();
+        // escanear: llega ?fardo=… a la app con sesión → tarjeta con los kilos que quedan
+        sessionStorage.setItem('inoferFardoPend', JSON.stringify({ id: 'fd-zz-1', mat: 'ZZETQ', n: '1', at: Date.now() }));
+        inoferEtiquetasFardos.resolverEscaneo(); await w8(100);
+        const t = document.getElementById('inoferFardoQr');
+        out.tarjeta = t ? t.innerText : '';
+        out.botonRet = !!(t && t.querySelector('.fq-ret'));
+        if (t) t.remove();
+        delete S.materiales['ZZETQ'];
+        return out;
+      });
+      ok(r.ventana && r.preview && r.marcados.join(',') === 'fd-zz-1,fd-zz-2', 'ventana: elige los que están en depósito: ' + JSON.stringify(r.marcados));
+      ok(r.ets === 2 && r.svg === 2 && r.recup && r.pagina, 'hoja de etiquetas: ' + JSON.stringify({ ets: r.ets, svg: r.svg, recup: r.recup, pag: r.pagina }));
+      ok(/fardo\.html#d=/.test(r.url) && r.d.m === 'ZZETQ' && r.d.n === 1 && r.d.id === 'fd-zz-1' && r.d.an === 'AN-77', 'datos del QR: ' + JSON.stringify(r.d));
+      ok(/570 kg/.test(r.tarjeta) && /En el depósito/.test(r.tarjeta) && r.botonRet, 'tarjeta al escanear: ' + r.tarjeta.slice(0, 200));
+      const p = await A.context().newPage();
+      await p.goto('file://' + path.join(FUENTE, 'tienda', 'fardo.html') + '#d=' + r.url.split('#d=')[1]);
+      const ficha = await p.evaluate(() => ({ t: document.body.innerText, href: (document.querySelector('a.btn') || {}).href || '' }));
+      await p.close();
+      ok(/ZZETQ/.test(ficha.t) && /N° 1/.test(ficha.t) && /AN-77/.test(ficha.t) && /index\.html\?fardo=fd-zz-1&mat=ZZETQ/.test(ficha.href), 'ficha pública sin sesión: ' + ficha.t.slice(0, 160) + ' ' + ficha.href);
+    });
     await prueba('Stock por fardos: corregir un fardo y retirar kilos sueltos (976 kg − 406 kg)', async () => {
       const r = await A.evaluate(async () => {
         const esperar = ms => new Promise(res => setTimeout(res, ms));
@@ -1055,6 +1095,7 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
         v.querySelector('.st-nuevo[data-t="fardos"]').click(); await esperar(100);
         const f = v.querySelector('.st-form-fardos');
         f.querySelector('[name="clave"]').value = 'ZAMAC-PRUEBA'; f.querySelector('[name="analisis"]').value = 'ZN-1'; f.querySelector('[name="kg"]').value = '976'; f.requestSubmit(); await esperar(200);
+        await esperar(500); out.oferta = /ZAMAC-PRUEBA ingresado/.test((document.getElementById('inoferEtqFardos') || {}).textContent || ''); { const e = document.getElementById('inoferEtqFardos'); if (e) e.remove(); } // al ingresar ofrece imprimir las etiquetas
         const d = () => inoferModLocal('stock').materiales['ZAMAC-PRUEBA'];
         const st = () => (inoferStock().materiales.find(m => m.nombre === 'ZAMAC-PRUEBA') || {}).stock;
         const fd = () => d().fardos[0];
@@ -1090,6 +1131,7 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
         const S = inoferModLocal('stock'); delete S.materiales['ZAMAC-PRUEBA']; inoferModGuardar('stock');
         return out;
       });
+      ok(r.oferta, 'al ingresar fardos no ofreció imprimir las etiquetas');
       ok(r.stock0 === 976 && r.descPorDefecto && /570/.test(r.queda), 'arranque del retiro parcial: ' + JSON.stringify(r));
       ok(r.p1.disp === 570 && r.p1.stock === 570 && r.p1.mov === '406' && r.p1.destino === 'Otra planta' && r.modal, 'retiro de 406 kg: ' + JSON.stringify(r.p1) + ' modal ' + r.modal);
       ok(r.p2.ok && r.p2s.disp === 470 && r.p2s.stock === 570 && /tiene 470/.test(r.demas), 'retiro a máquina / de más: ' + JSON.stringify(r));
