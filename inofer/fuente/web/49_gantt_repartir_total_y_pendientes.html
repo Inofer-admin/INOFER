@@ -459,15 +459,24 @@
 
       // ---------- enganches ----------
       if (typeof INOFER_EDIT_CONTROLS !== 'undefined' && INOFER_EDIT_CONTROLS.gantt) INOFER_EDIT_CONTROLS.gantt.push('.inofer-rep-btn', '.inofer-pend-prog');
-      function despues() { try { botonesGrilla(); botonBarra(); refrescar(); } catch (e) { } }
+      // (01/12/2026, la app andaba más lenta) Solo se trabaja con el Gantt a la vista; la lista se recalcula si cambió el
+      // Gantt (al dibujarse), la planilla o pasaron 60 s, nunca en cada vuelta del reloj.
+      const ganttVisible = () => { const vg = $('viewGantt'); return !document.hidden && !!vg && !vg.classList.contains('hidden') && vg.offsetParent !== null; };
+      let firmaPlan = '', ultimoCalc = 0;
+      function quizasRefrescar(forzar) {
+        const ta = $('autoGanttPasteArea'); const f = ta ? ta.value.length + '|' + ta.value.slice(0, 80) : '';
+        if (forzar || f !== firmaPlan || Date.now() - ultimoCalc > 60000) { firmaPlan = f; ultimoCalc = Date.now(); refrescar(); }
+      }
+      function despues(dibujo) { try { if (!ganttVisible()) return; botonesGrilla(); botonBarra(); quizasRefrescar(dibujo); } catch (e) { } }
       function envolverRender() {
         if (typeof window.renderGanttView !== 'function' || window.renderGanttView.__rep) return;
         const r0 = window.renderGanttView;
-        const f = function () { const r = r0.apply(this, arguments); setTimeout(despues, 0); return r; };
+        let pendiente = false;
+        const f = function () { const r = r0.apply(this, arguments); if (!pendiente) { pendiente = true; setTimeout(() => { pendiente = false; despues(true); }, 0); } return r; };
         Object.assign(f, r0); f.__rep = true; window.renderGanttView = f;
         try { renderGanttView = f; } catch (e) { }
       }
-      function iniciar() { try { envolverAbrir(); envolverRender(); prepararVentana(); despues(); } catch (e) { console.warn(e); } }
+      function iniciar() { try { envolverAbrir(); envolverRender(); prepararVentana(); despues(false); } catch (e) { console.warn(e); } }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 80)); else setTimeout(iniciar, 80);
       window.addEventListener('load', () => setTimeout(iniciar, 400));
       setInterval(() => {
