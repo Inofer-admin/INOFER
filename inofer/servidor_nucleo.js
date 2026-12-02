@@ -2815,9 +2815,12 @@ function estadoCargador_() {
   let seguro = false;
   try { seguro = typeof inoferArmar_ === 'function' || typeof globalThis.inoferArmar_ === 'function'; } catch (e) { }
   if (!seguro) { try { seguro = eval('typeof inoferArmar_') === 'function'; } catch (e) { } }
+  // desde el 02/12/2026 la protección viene dentro de servidor.js (cargador.js): no hace falta el Código.gs nuevo
+  const cargador = (typeof globalThis !== 'undefined' && globalThis.INOFER_CARGADOR) || '';
+  if (cargador) seguro = true;
   // "pegado": el Código.gs nuevo corrió al menos una vez (deja la huella), aunque sea desde el editor.
   // Si está pegado pero este pedido NO lo usa, la app sigue con la implementación vieja: falta "Nueva versión".
-  return { cargadorSeguro: seguro, cargadorPegado: !!okAt, cargaError: falla, servidorOkAt: okAt };
+  return { cargadorSeguro: seguro, cargador: cargador, cargadorPegado: !!okAt, cargaError: falla, servidorOkAt: okAt };
 }
 /** errReportar (cualquiera, con o sin sesión), errListar / errResumen / errBorrar (solo admin). */
 function accionErrores(u, body) {

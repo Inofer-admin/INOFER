@@ -9,7 +9,8 @@ const PUERTO_NUBE = 18900 + Math.floor(Math.random() * 500), PUERTO_WEB = PUERTO
 const NUBE = `http://127.0.0.1:${PUERTO_NUBE}/exec`;
 const resultados = [];
 const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'inofer-pruebas-'));
-fs.writeFileSync(path.join(tmp, 'servidor.js'), fs.readFileSync(path.join(FUENTE, 'servidor', 'servidor.gs'), 'utf8') + '\nreturn { doGet: doGet, doPost: doPost, restablecerClaveAdmin: restablecerClaveAdmin, enviarInformeSemanal: enviarInformeSemanal, copiaDeSeguridad: copiaDeSeguridad, revisarAvisosPush_: revisarAvisosPush_, turnoInformeCerca_: turnoInformeCerca_ };\n');
+fs.writeFileSync(path.join(tmp, 'servidor_nucleo.js'), '// INOFER_NUCLEO_OK\n' + fs.readFileSync(path.join(FUENTE, 'servidor', 'servidor.gs'), 'utf8') + '\nreturn { doGet: doGet, doPost: doPost, restablecerClaveAdmin: restablecerClaveAdmin, enviarInformeSemanal: enviarInformeSemanal, copiaDeSeguridad: copiaDeSeguridad, revisarAvisosPush_: revisarAvisosPush_, turnoInformeCerca_: turnoInformeCerca_ };\n');
+fs.writeFileSync(path.join(tmp, 'servidor.js'), fs.readFileSync(path.join(FUENTE, 'servidor', 'cargador.js'), 'utf8')); // como publicar.sh: servidor.js = cargador seguro
 const html = fs.readFileSync(path.join(FUENTE, 'res', 'web', 'index.html'), 'utf8');
 
 function web() {
@@ -49,7 +50,7 @@ async function ingresar(p, u, c) {
 const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?action=json&t=' + Date.now() + inoferTokenParam())).json()));
 
 (async () => {
-  const srv = spawn(process.execPath, [path.join(__dirname, 'nube_simulada.js'), path.join(RAIZ, 'Codigo.gs'), String(PUERTO_NUBE)], { env: Object.assign({}, process.env, { SRV_FILE: path.join(tmp, 'servidor.js') }), stdio: 'ignore' });
+  const srv = spawn(process.execPath, [path.join(__dirname, 'nube_simulada.js'), path.join(RAIZ, 'Codigo.gs'), String(PUERTO_NUBE)], { env: Object.assign({}, process.env, { SRV_FILE: path.join(tmp, 'servidor.js'), NUCLEO_FILE: path.join(tmp, 'servidor_nucleo.js') }), stdio: 'ignore' });
   const w = web();
   await new Promise(r => setTimeout(r, 1200));
   const b = await chromium.launch();
@@ -1920,7 +1921,7 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       // 4) solo el admin lee: un operario no puede
       const noAdm = await A.evaluate(async () => { const ses = await inoferCloudPost({ action: 'login', usuario: 'operario', clave: 'oper11' }); if (!ses || !ses.token) return 'sin-oper'; return (await inoferCloudPost({ action: 'errListar', token: ses.token })).error; });
       ok(noAdm === 'permiso', 'un no admin pudo leer los errores: ' + noAdm);
-      // 5) ventana del admin: agrupa, cuenta y muestra que el cargador seguro está activo (la suite usa el Codigo.gs del repo)
+      // 5) ventana del admin: agrupa, cuenta y muestra que el cargador seguro está activo (Codigo.gs viejo + servidor.js = cargador)
       const vista = await A.evaluate(async () => {
         const w = ms => new Promise(r => setTimeout(r, ms));
         localStorage.removeItem('tablero_inyectoras_errores_visto_v1');
@@ -1933,23 +1934,23 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       // 6) aviso en la 🔔 para el admin con errores nuevos
       const av = await A.evaluate(async () => { localStorage.setItem('tablero_inyectoras_errores_visto_v1', '2000-01-01'); await inoferErrores.revisar(); return inoferErrores.nuevos(); });
       ok(av >= 4, 'el aviso de errores nuevos no cuenta bien: ' + av);
-      // 7) CARGADOR SEGURO: publican un servidor.js roto → la app sigue con el último bueno, se anota y la copia no se pisa
-      const srvFile = path.join(tmp, 'servidor.js'); const bueno = fs.readFileSync(srvFile, 'utf8');
-      const reiniciar = "globalThis.__inoferSrv = null; const c = CacheService.getScriptCache(); c.remove('inofer_srv_n');";
+      // 7) CARGADOR SEGURO (servidor.js) con el Codigo.gs VIEJO de la planta: publican un núcleo roto → la app sigue con el último bueno
+      const srvFile = path.join(tmp, 'servidor_nucleo.js'); const bueno = fs.readFileSync(srvFile, 'utf8');
+      const reiniciar = "globalThis.__inoferSrv = null; globalThis.__inoferNucleo = null; const c = CacheService.getScriptCache(); c.remove('inofer_nuc_n'); c.remove('inofer_srv');";
       try {
-        fs.writeFileSync(srvFile, '// INOFER_SERVIDOR_OK\nfunction doGet( {\n');
+        fs.writeFileSync(srvFile, '// INOFER_NUCLEO_OK\nfunction doGet( {\n');
         await run(reiniciar);
         const ping = await A.evaluate(async () => (await inoferCloudPost({ action: 'errResumen', token: inoferAuthToken() })));
-        ok(ping.status === 'ok' && ping.cargadorSeguro === true && ping.cargadorPegado === true && ping.cargaError && /no arranca/.test(ping.cargaError.mensaje), 'con un servidor roto la app no siguió funcionando o no avisó: ' + JSON.stringify(ping).slice(0, 300));
+        ok(ping.status === 'ok' && ping.cargadorSeguro === true && ping.cargaError && /no arranca/.test(ping.cargaError.mensaje), 'con un servidor roto la app no siguió funcionando o no avisó: ' + JSON.stringify(ping).slice(0, 300));
         const est = JSON.parse(await pedir('/__state'));
-        const copia = (est.sheets.BD_Servidor || [[]])[0].join('');
+        const copia = (est.sheets.BD_Servidor_Nucleo || [[]])[0].join('');
         ok(copia.length > 10000 && copia.indexOf('function doGet( {') === -1, 'la copia buena se pisó con la rota');
         ok((est.sheets.BD_Errores || []).some(f => /Cargador/.test(f[5])), 'no anotó la falla del cargador en BD_Errores');
       } finally { fs.writeFileSync(srvFile, bueno); await run(reiniciar); }
       const sana = await A.evaluate(async () => (await inoferCloudPost({ action: 'errResumen', token: inoferAuthToken() })));
       ok(sana.status === 'ok' && !sana.cargaError, 'al volver la versión buena no se limpió la falla: ' + JSON.stringify(sana).slice(0, 200));
       const diag = await A.evaluate(async () => (await fetch(cloudApiUrl + (cloudApiUrl.includes('?') ? '&' : '?') + 'action=cargador')).json());
-      ok(diag.status === 'ok' && diag.funciones.inoferArmar_ === true && diag.cargadorSeguro === true && diag.cargadorPegado === true && diag.huella === 'sí', 'el diagnóstico público del cargador no anda: ' + JSON.stringify(diag));
+      ok(diag.status === 'ok' && diag.cargador === 'seguro-servidor-1' && diag.cargadorSeguro === true && diag.cargadorPegado === true && diag.huella === 'sí', 'el diagnóstico público del cargador no anda: ' + JSON.stringify(diag));
       // limpiar para no ensuciar otras pruebas
       await A.evaluate(async () => { await inoferCloudPost({ action: 'errBorrar', todo: true, token: inoferAuthToken() }); });
       ok((await hoja()).length === 0, 'no se borró el registro');

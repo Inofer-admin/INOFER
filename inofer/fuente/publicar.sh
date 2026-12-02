@@ -56,8 +56,11 @@ cp "$OUT/INOFER.jar" "$Z/INOFER.jar"
 printf 'INOFER para PC\r\n==============\r\n1. Doble clic en INOFER.jar\r\n2. Toca SI en "Instalar INOFER".\r\n3. Queda el icono INOFER en el Escritorio y en el menu Inicio.\r\n\r\nSi se abre WinRAR o 7-Zip: clic derecho en INOFER.jar -> Abrir con -> OpenJDK Platform binary.\r\nSi pide Java: https://adoptium.net/temurin/releases/ (Windows, x64, JRE, 21, .msi).\r\n' > "$Z/LEEME.txt"
 rm -f "$OUT/INOFER-PC.zip"; (cd "$Z" && zip -q -X "$OUT/INOFER-PC.zip" INOFER.jar LEEME.txt); rm -rf "$Z"
 
-# Servidor de Apps Script: el cargador (Codigo.gs) descarga este archivo
-{ cat "$SRC/servidor/servidor.gs"; printf '\nreturn { doGet: doGet, doPost: doPost, restablecerClaveAdmin: restablecerClaveAdmin, enviarInformeSemanal: enviarInformeSemanal, copiaDeSeguridad: copiaDeSeguridad };\n'; } > "$OUT/servidor.js"
+# Servidor de Apps Script: el Codigo.gs (viejo o nuevo) baja servidor.js = CARGADOR SEGURO chico (fuente/servidor/cargador.js),
+# que baja servidor_nucleo.js (la lógica real), lo prueba antes de usarlo y guarda la última versión buena.
+{ printf '// INOFER_NUCLEO_OK\n'; cat "$SRC/servidor/servidor.gs"; printf '\nreturn { doGet: doGet, doPost: doPost, restablecerClaveAdmin: restablecerClaveAdmin, enviarInformeSemanal: enviarInformeSemanal, copiaDeSeguridad: copiaDeSeguridad };\n'; } > "$OUT/servidor_nucleo.js"
+cp "$SRC/servidor/cargador.js" "$OUT/servidor.js"
+node -e "const fs=require('fs'); for (const f of ['servidor.js','servidor_nucleo.js']) new Function(fs.readFileSync(process.argv[1]+'/'+f,'utf8'));" "$OUT" || { echo "✗ servidor.js o servidor_nucleo.js con error de sintaxis: NO se publica"; exit 1; }
 touch "$OUT/.nojekyll"
 
 # Compatibilidad: los INOFER.jar viejos (2.3) buscaban actualizaciones en la raíz del sitio.
