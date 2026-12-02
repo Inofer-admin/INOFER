@@ -49,11 +49,16 @@ function nucGuardarCopia(code) { // solo versiones YA probadas; escribe encima y
   try {
     var pr = PropertiesService.getScriptProperties(), h = nucHuella(code);
     if (pr.getProperty('INOFER_SRV_HUELLA') === h) return;
-    var sh = nucHoja(), partes = [];
-    for (var i = 0; i < code.length; i += 45000) partes.push(code.substring(i, i + 45000));
-    sh.getRange(1, 1, 1, partes.length).setNumberFormat('@').setValues([partes]);
-    var ult = sh.getLastColumn();
-    if (ult > partes.length) sh.getRange(1, partes.length + 1, 1, ult - partes.length).clearContent();
+    var sh = nucHoja(), partes = [], i = 0;
+    while (i < code.length) { // ningún pedazo empieza con = + - @ ' (la planilla los toma como fórmula o se come el apóstrofo)
+      var fin = Math.min(i + 45000, code.length);
+      while (fin < code.length && fin > i + 1 && "=+-@'".indexOf(code.charAt(fin)) !== -1) fin--;
+      partes.push(code.substring(i, fin)); i = fin;
+    }
+    var ancho = Math.max(sh.getLastColumn(), partes.length), fila = partes.slice();
+    while (fila.length < ancho) fila.push('');
+    sh.getRange(1, 1, 1, ancho).setNumberFormat('@').setValues([fila]); // una sola escritura, sin borrar antes
+    if (sh.getRange(1, 1, 1, ancho).getValues()[0].join('') !== code) return; // no quedó igual: no se marca como guardada
     pr.setProperty('INOFER_SRV_HUELLA', h);
     pr.setProperty('INOFER_SRV_OK_AT', new Date().toISOString());
   } catch (e) { }

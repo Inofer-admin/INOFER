@@ -1955,6 +1955,45 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       await A.evaluate(async () => { await inoferCloudPost({ action: 'errBorrar', todo: true, token: inoferAuthToken() }); });
       ok((await hoja()).length === 0, 'no se borró el registro');
     });
+    await prueba('Guardado seguro de módulos: una sola escritura, versión anterior y lectura de una fila rota (02/12/2026)', async () => {
+      const pedir = ruta => new Promise((res, rej) => http.get(`http://127.0.0.1:${PUERTO_NUBE}` + ruta, r => { let b = ''; r.on('data', c => b += c); r.on('end', () => res(b)); }).on('error', rej));
+      const run = code => pedir('/__run?f=' + encodeURIComponent('(function(){ ' + code + ' })'));
+      const hojas = async () => JSON.parse(await pedir('/__state')).sheets;
+      const filaDe = (sh, k) => (sh || []).find(f => String(f[0]) === k);
+      const leer = () => A.evaluate(async () => { const sep = cloudApiUrl.includes('?') ? '&' : '?'; const d = await (await fetch(cloudApiUrl + sep + 'action=json&t=' + Date.now() + inoferTokenParam())).json(); return d.modules ? d.modules.lotes : undefined; });
+      const guardar = dato => A.evaluate(async d => inoferCloudPost({ action: 'saveModule', moduleKey: 'lotes', moduleData: d, token: inoferAuthToken() }), dato);
+      const sinFreno = "const c = CacheService.getScriptCache(); c.remove('modant_lotes'); c.remove('modroto_lotes');";
+      const orig = await leer();
+      // texto grande con '=' justo donde caería el corte de 45.000 caracteres
+      const pref = '{"mail":"grande@prueba","r":"';
+      const grande = { mail: 'grande@prueba', r: 'x'.repeat(45000 - pref.length) + '=igual+mas-@arroba\'' + 'y'.repeat(60000) };
+      await run(sinFreno);
+      const g1 = await guardar(grande);
+      let sh = await hojas(); const fg = filaDe(sh.BD_Sistema_Completo, 'lotes');
+      const usadas = fg.filter((v, i) => i !== 2 && String(v) !== '').length;
+      const cortesOk = fg.slice(3).every(v => !/^[=+\-@']/.test(String(v)));
+      ok(g1.status === 'ok' && usadas >= 4 && cortesOk, 'el módulo grande no se guardó bien partido: ' + JSON.stringify({ st: g1.status, usadas, cortesOk }));
+      ok(JSON.stringify(await leer()) === JSON.stringify(grande), 'el módulo grande no vuelve igual');
+      // achicar: lo que sobraba queda vacío (sin borrar antes) y la anterior (la grande) queda guardada
+      await run(sinFreno);
+      const chico = { mail: 'chico@prueba' };
+      const g2 = await guardar(chico);
+      sh = await hojas(); const fc = filaDe(sh.BD_Sistema_Completo, 'lotes');
+      ok(g2.status === 'ok' && fc.slice(3).every(v => String(v) === ''), 'quedaron restos del módulo grande en la fila: ' + JSON.stringify(fc.slice(3).map(v => String(v).length)));
+      const ant = filaDe(sh.BD_Modulos_Anterior, 'lotes');
+      ok(ant && JSON.parse(ant.slice(2).join('')).mail === 'grande@prueba', 'no guardó la versión anterior del módulo');
+      // la fila se rompe (texto cortado): la app recibe la versión anterior y queda anotado en BD_Errores
+      await run(sinFreno + " const sh = SpreadsheetApp.openById('x').getSheetByName('BD_Sistema_Completo'); const v = sh.getDataRange().getValues(); for (let i = 1; i < v.length; i++) if (String(v[i][0]) === 'lotes') sh.getRange(i + 1, 2).setValue('{\"mail\":\"cor'); PropertiesService.getScriptProperties().setProperty('VER_lotes', 'roto-' + Date.now());");
+      const leido = await leer();
+      sh = await hojas();
+      ok(leido && leido.mail === 'grande@prueba', 'con la fila rota el módulo desapareció o no usó la anterior: ' + JSON.stringify(leido).slice(0, 80));
+      ok((sh.BD_Errores || []).some(f => /lotes/.test(String(f[6])) && /Leer módulos/.test(String(f[5]))), 'la fila rota no quedó anotada en BD_Errores');
+      // el próximo guardado lo deja sano; se vuelve a lo que había
+      await run(sinFreno);
+      const g3 = await guardar(orig === undefined ? {} : orig);
+      ok(g3.status === 'ok' && JSON.stringify(await leer()) === JSON.stringify(orig === undefined ? {} : orig), 'no se pudo volver a guardar el módulo después de la fila rota');
+      await A.evaluate(async () => { await inoferCloudPost({ action: 'errBorrar', todo: true, token: inoferAuthToken() }); });
+    });
     await prueba('Sin errores en la consola', async () => { ok(!A._errs.length && !(B && B._errs.length), 'errores: ' + A._errs.concat(B ? B._errs : []).slice(0, 3).join(' | ')); });
   } finally {
     await b.close(); w.close(); srv.kill();

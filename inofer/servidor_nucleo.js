@@ -147,13 +147,91 @@ function leerEstadoModulosHoja_() {
   const state = {};
   for (let i = 1; i < rows.length; i++) {
     const k = String(rows[i][0] || '');
-    let val = String(rows[i][1] || '');
-    for (let c = 3; c < rows[i].length; c++) val += String(rows[i][c] || '');
-    if (k && val) {
-      try { state[k] = JSON.parse(val); } catch (e) {}
+    if (!k) continue;
+    const val = textoFilaModulo_(rows[i]);
+    let ok = false;
+    if (val) { try { state[k] = JSON.parse(val); ok = true; } catch (e) { } }
+    if (!ok) {
+      // (02/12/2026) fila vacía o rota: antes el módulo desaparecía en silencio. Ahora se usa la versión anterior y se avisa.
+      const ant = leerModuloAnterior_(k);
+      if (ant) state[k] = ant.dato;
+      avisarModuloRoto_(k, val ? 'no se pudo leer (texto cortado o roto)' : 'la fila estaba vacía', ant);
     }
   }
   return state;
+}
+/** Texto JSON de una fila de BD_Sistema_Completo: columna B + columnas D en adelante (C es la fecha). */
+function textoFilaModulo_(fila) {
+  let val = String(fila[1] == null ? '' : fila[1]);
+  for (let c = 3; c < fila.length; c++) val += String(fila[c] == null ? '' : fila[c]);
+  return val;
+}
+
+// ===== Guardado seguro de módulos (02/12/2026) =====
+// Antes: se borraba la fila y después se escribía (si Google cortaba en el medio, el módulo quedaba vacío)
+// y si el texto quedaba roto el módulo desaparecía sin aviso. Ahora:
+//  - se escribe la fila entera en UNA sola operación (rellena con vacío lo que sobra, sin borrar antes);
+//  - se relee y se compara; si no quedó igual se reintenta una vez y si sigue mal se informa el error (el equipo reintenta);
+//  - se guarda la versión anterior de cada módulo en BD_Modulos_Anterior (como mucho cada MOD_ANT_MIN minutos);
+//  - al leer, si una fila está vacía o rota se usa la anterior y queda anotado en 🐞 Errores de la app.
+const MOD_ANT_HOJA = 'BD_Modulos_Anterior', MOD_ANT_MIN = 30;
+function hojaModAnt_() {
+  const ss = getSs();
+  let sh = ss.getSheetByName(MOD_ANT_HOJA);
+  if (!sh) { sh = ss.insertSheet(MOD_ANT_HOJA); sh.getRange(1, 1, 1, 3).setValues([['modulo', 'fecha', 'json (partido desde la columna C)']]); }
+  return sh;
+}
+// Parte el texto en pedazos de hasta CHUNK. Ningún pedazo (salvo el primero) empieza con = + - @ ' : la planilla los podría
+// tomar como fórmula o comerse el apóstrofo, y el texto releído no coincidiría.
+function partesTexto_(txt) {
+  const p = []; let i = 0;
+  while (i < txt.length) {
+    let fin = Math.min(i + CHUNK, txt.length);
+    while (fin < txt.length && fin > i + 1 && "=+-@'".indexOf(txt.charAt(fin)) !== -1) fin--;
+    p.push(txt.substring(i, fin)); i = fin;
+  }
+  if (!p.length) p.push('');
+  return p;
+}
+function rellenar_(vals, ancho) { while (vals.length < ancho) vals.push(''); return vals; }
+function guardarModuloAnterior_(key, txt, forzar) {
+  try {
+    const c = CacheService.getScriptCache(), ck = 'modant_' + key;
+    if (!forzar && c.get(ck)) return false;
+    JSON.parse(txt); // solo versiones que se pueden leer
+    const sh = hojaModAnt_();
+    const ult = sh.getLastRow();
+    const claves = ult > 1 ? sh.getRange(2, 1, ult - 1, 1).getValues() : [];
+    let fila = -1;
+    for (let i = 0; i < claves.length; i++) if (String(claves[i][0]) === String(key)) { fila = i + 2; break; }
+    if (fila === -1) fila = Math.max(ult, 1) + 1;
+    const vals = [String(key), new Date().toISOString()].concat(partesTexto_(txt));
+    const ancho = Math.max(sh.getLastColumn(), vals.length);
+    sh.getRange(fila, 1, 1, ancho).setNumberFormat('@').setValues([rellenar_(vals, ancho)]);
+    c.put(ck, '1', MOD_ANT_MIN * 60);
+    return true;
+  } catch (e) { return false; }
+}
+function leerModuloAnterior_(key) {
+  try {
+    const sh = getSs().getSheetByName(MOD_ANT_HOJA); if (!sh) return null;
+    const ult = sh.getLastRow(); if (ult < 2) return null;
+    const v = sh.getRange(2, 1, ult - 1, sh.getLastColumn()).getValues();
+    for (let i = 0; i < v.length; i++) {
+      if (String(v[i][0]) !== String(key)) continue;
+      let t = ''; for (let c = 2; c < v[i].length; c++) t += String(v[i][c] == null ? '' : v[i][c]);
+      return { dato: JSON.parse(t), fecha: String(v[i][1] || '') };
+    }
+  } catch (e) { }
+  return null;
+}
+function avisarModuloRoto_(key, que, ant) {
+  try {
+    const c = CacheService.getScriptCache(), ck = 'modroto_' + key;
+    if (c.get(ck)) return; c.put(ck, '1', 3600); // una vez por hora por módulo
+    const msg = 'Módulo "' + key + '": ' + que + '. ' + (ant ? 'Se usa la versión anterior (' + ant.fecha + ') hasta el próximo guardado.' : 'No hay versión anterior guardada.');
+    errEscribir_([[new Date().toISOString(), 'servidor', '', '', '', 'Leer módulos', errTxt_(msg, 500), '', '1', errTxt_(errFirma_('servidor', 'modulo roto ' + key), 200)]]);
+  } catch (e) { }
 }
 
 function guardarModuloEstado(key, dataObj) {
@@ -162,25 +240,34 @@ function guardarModuloEstado(key, dataObj) {
   try { return guardarModuloSinLock_(key, dataObj); } finally { lock.releaseLock(); }
 }
 function guardarModuloSinLock_(key, dataObj) {
-  {
-    const sheet = getStateSheet();
-    const rows = sheet.getDataRange().getValues();
-    const jsonStr = JSON.stringify(dataObj);
-    const nowStr = new Date().toISOString();
-    const parts = [];
-    for (let p = 0; p < jsonStr.length; p += CHUNK) parts.push(jsonStr.substring(p, p + CHUNK));
-    if (!parts.length) parts.push('');
-    const rowVals = [String(key), parts[0], nowStr].concat(parts.slice(1));
-    let rowIdx = -1;
-    for (let i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]) === String(key)) { rowIdx = i + 1; break; }
+  const sheet = getStateSheet();
+  const rows = sheet.getDataRange().getValues();
+  const jsonStr = JSON.stringify(dataObj);
+  if (typeof jsonStr !== 'string') throw new Error('Módulo "' + key + '" sin datos para guardar');
+  const nowStr = new Date().toISOString();
+  const parts = partesTexto_(jsonStr);
+  const rowVals = [String(key), parts[0], nowStr].concat(parts.slice(1));
+  let rowIdx = -1, anterior = '';
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === String(key)) { rowIdx = i + 1; anterior = textoFilaModulo_(rows[i]); break; }
+  }
+  if (rowIdx === -1) rowIdx = Math.max(sheet.getLastRow(), 1) + 1;
+  // versión anterior (si cambió), como mucho cada MOD_ANT_MIN minutos por módulo
+  if (anterior && anterior !== jsonStr) guardarModuloAnterior_(key, anterior, false);
+  const ancho = Math.max(sheet.getLastColumn(), rowVals.length);
+  const fila = rellenar_(rowVals.slice(), ancho);
+  for (let intento = 1; intento <= 2; intento++) {
+    // UNA sola escritura: la fila completa (lo que sobraba queda vacío). Nunca se borra antes de escribir.
+    sheet.getRange(rowIdx, 1, 1, ancho).setNumberFormat('@').setValues([fila]);
+    let quedo = '';
+    try { quedo = textoFilaModulo_(sheet.getRange(rowIdx, 1, 1, ancho).getValues()[0]); } catch (e) { }
+    if (quedo === jsonStr) { marcarVersion_(key); return { status: 'ok' }; }
+    if (intento === 2) {
+      try { avisarModuloRoto_(key, 'al guardar no quedó igual a lo enviado (' + quedo.length + ' de ' + jsonStr.length + ' caracteres)', anterior ? { fecha: 'la de antes de este guardado' } : null); } catch (e) { }
+      // se vuelve a dejar lo que había, así no queda a medias, y se avisa al equipo para que reintente
+      if (anterior) { try { sheet.getRange(rowIdx, 1, 1, ancho).setNumberFormat('@').setValues([rellenar_([String(key), partesTexto_(anterior)[0], nowStr].concat(partesTexto_(anterior).slice(1)), ancho)]); } catch (e) { } }
+      throw new Error('No se pudo guardar "' + key + '" en la planilla (se reintenta solo)');
     }
-    if (rowIdx === -1) rowIdx = Math.max(sheet.getLastRow(), 1) + 1;
-    const lastCol = Math.max(sheet.getLastColumn(), rowVals.length);
-    sheet.getRange(rowIdx, 1, 1, lastCol).clearContent();
-    sheet.getRange(rowIdx, 1, 1, rowVals.length).setNumberFormat('@').setValues([rowVals]);
-    marcarVersion_(key);
-    return { status: 'ok' };
   }
 }
 
