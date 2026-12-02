@@ -644,6 +644,16 @@ function doGetInterno_(e) {
     const m = f.cola || []; f.cola = []; f.ultimo = new Date().toISOString(); escribirPush_(f);
     return respuesta({ status: 'ok', mensajes: m });
   }
+  if (p.action === 'cargador') {
+    // diagnóstico público y sin datos de la planta: qué Código.gs está corriendo en esta implementación
+    const f = {};
+    ['inoferArmar_', 'inoferHuella_', 'inoferCacheLeer_', 'inoferServidor_', 'inoferGuardarCopia_', 'inoferLeerCopia_', 'inoferInformeSemanal', 'inoferRespaldoDiario', 'activarAutomaticos'].forEach(function (n) {
+      try { f[n] = typeof globalThis[n] === 'function' || (typeof eval === 'function' && eval('typeof ' + n) === 'function'); } catch (x) { f[n] = 'err'; }
+    });
+    let huella = '', props = [];
+    try { const pr = PropertiesService.getScriptProperties(); huella = pr.getProperty('INOFER_SRV_HUELLA') ? 'sí' : 'no'; props = Object.keys(pr.getProperties()).filter(function (k) { return /^INOFER_/.test(k); }); } catch (x) { }
+    return respuesta(Object.assign({ status: 'ok', funciones: f, huella: huella, propsInofer: props }, estadoCargador_()));
+  }
   if (p.action === 'versiones') {
     const u = usuarioDeToken(p.token);
     if (!u) return respuesta({ status: 'error', error: 'auth', authRequired: true });
@@ -2803,6 +2813,7 @@ function estadoCargador_() {
   try { okAt = PropertiesService.getScriptProperties().getProperty('INOFER_SRV_OK_AT') || ''; } catch (e) { }
   let seguro = false;
   try { seguro = typeof inoferArmar_ === 'function' || typeof globalThis.inoferArmar_ === 'function'; } catch (e) { }
+  if (!seguro) { try { seguro = eval('typeof inoferArmar_') === 'function'; } catch (e) { } }
   // "pegado": el Código.gs nuevo corrió al menos una vez (deja la huella), aunque sea desde el editor.
   // Si está pegado pero este pedido NO lo usa, la app sigue con la implementación vieja: falta "Nueva versión".
   return { cargadorSeguro: seguro, cargadorPegado: !!okAt, cargaError: falla, servidorOkAt: okAt };

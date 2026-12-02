@@ -1948,6 +1948,8 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       } finally { fs.writeFileSync(srvFile, bueno); await run(reiniciar); }
       const sana = await A.evaluate(async () => (await inoferCloudPost({ action: 'errResumen', token: inoferAuthToken() })));
       ok(sana.status === 'ok' && !sana.cargaError, 'al volver la versión buena no se limpió la falla: ' + JSON.stringify(sana).slice(0, 200));
+      const diag = await A.evaluate(async () => (await fetch(cloudApiUrl + (cloudApiUrl.includes('?') ? '&' : '?') + 'action=cargador')).json());
+      ok(diag.status === 'ok' && diag.funciones.inoferArmar_ === true && diag.cargadorSeguro === true && diag.cargadorPegado === true && diag.huella === 'sí', 'el diagnóstico público del cargador no anda: ' + JSON.stringify(diag));
       // limpiar para no ensuciar otras pruebas
       await A.evaluate(async () => { await inoferCloudPost({ action: 'errBorrar', todo: true, token: inoferAuthToken() }); });
       ok((await hoja()).length === 0, 'no se borró el registro');
