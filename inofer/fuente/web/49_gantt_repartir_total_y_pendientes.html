@@ -461,7 +461,9 @@
       if (typeof INOFER_EDIT_CONTROLS !== 'undefined' && INOFER_EDIT_CONTROLS.gantt) INOFER_EDIT_CONTROLS.gantt.push('.inofer-rep-btn', '.inofer-pend-prog');
       // (01/12/2026, la app andaba más lenta) Solo se trabaja con el Gantt a la vista; la lista se recalcula si cambió el
       // Gantt (al dibujarse), la planilla o pasaron 60 s, nunca en cada vuelta del reloj.
-      const ganttVisible = () => { const vg = $('viewGantt'); return !document.hidden && !!vg && !vg.classList.contains('hidden') && vg.offsetParent !== null; };
+      // (07/12/2026) velocidad: sin offsetParent (obligaba a recalcular el dibujo de toda la página después de cada redibujo del Gantt)
+      const vistaVisible = vg => { if (!vg || vg.classList.contains('hidden') || !document.body.contains(vg)) return false; for (let e = vg.parentElement; e && e !== document.body; e = e.parentElement) if (e.classList.contains('hidden') || e.style.display === 'none') return false; return true; };
+      const ganttVisible = () => !document.hidden && vistaVisible($('viewGantt'));
       let firmaPlan = '', ultimoCalc = 0;
       function quizasRefrescar(forzar) {
         const ta = $('autoGanttPasteArea'); const f = ta ? ta.value.length + '|' + ta.value.slice(0, 80) : '';
@@ -483,7 +485,7 @@
         try {
           iniciar();
           const vg = $('viewGantt'), p = $('inoferPend');
-          if (p && !p.classList.contains('pd-cerrado') && (!vg || vg.classList.contains('hidden') || vg.offsetParent === null)) p.classList.add('pd-cerrado');
+          if (p && !p.classList.contains('pd-cerrado') && !vistaVisible(vg)) p.classList.add('pd-cerrado');
         } catch (e) { }
       }, 2000);
     })();

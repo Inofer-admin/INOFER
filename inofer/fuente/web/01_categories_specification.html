@@ -3605,11 +3605,19 @@ ${lines}${trendNote}`;
       return days;
     }
 
+    /** Códigos de semana del Gantt ordenados por fecha (startDate; sin fecha al final, por nombre). */
+    function inoferSemanasPorFecha() {
+      const fecha = c => { const w = ganttWeeksData[c] || {}; const t = Date.parse(String(w.startDate || '').slice(0, 10)); return isNaN(t) ? Infinity : t; };
+      return Object.keys(ganttWeeksData).sort((a, b) => (fecha(a) - fecha(b)) || String(a).localeCompare(String(b), 'es', { numeric: true }));
+    }
+    window.inoferSemanasPorFecha = inoferSemanasPorFecha;
+
     function renderGanttView() {
       const select = document.getElementById('ganttWeekSelect');
       if (!select) return;
 
-      select.innerHTML = Object.keys(ganttWeeksData).map(code => {
+      // (07/12/2026) ordenada por fecha de la semana (antes salía en el orden en que se cargaron y ◀ ▶ saltaban a cualquier semana)
+      select.innerHTML = inoferSemanasPorFecha().map(code => {
         const w = ganttWeeksData[code];
         return `<option value="${code}" ${code === activeGanttWeekCode ? 'selected' : ''}>${w.name || code}</option>`;
       }).join('');
@@ -4573,16 +4581,45 @@ ${lines}${trendNote}`;
       return 0; // For multi-month modes, preview defaults to M1 or sum
     }
 
+    // (07/12/2026) velocidad: el análisis de la planilla se pedía en cada redibujo del Gantt ("Falta programar") y comparaba cada
+    // fila contra TODA la base (filas × piezas). Ahora usa índices y guarda el resultado mientras no cambien la planilla, la base,
+    // las opciones ni el día; cada llamada recibe una COPIA (algunos llamadores modifican qty).
+    let __inoferAnaCache = null;
+    function __inoferCopiaAna(lista) {
+      try { if (typeof structuredClone === 'function') return structuredClone(lista); } catch (e) { }
+      return JSON.parse(JSON.stringify(lista));
+    }
     function analyzeDemandListWithDatabase(rawText, forcedMIndex) {
       const textToUse = rawText ?? (document.getElementById('autoGanttPasteArea')?.value || '');
+      const reachBasis0 = document.getElementById('autoGanttReachBasis')?.value || 'disp';
+      const sortByReach0 = document.getElementById('autoGanttSortByReach')?.checked !== false;
+      const mIdx0 = (forcedMIndex !== undefined) ? forcedMIndex : getSelectedMonthIndexFromUI();
+      const cat0 = (typeof partsCatalog !== 'undefined' && Array.isArray(partsCatalog)) ? partsCatalog : [];
+      const catFirma = cat0.length + '|' + cat0.reduce((a, c) => a + (Number(c && c.unitsPerHour) || 0) + String((c && c.part) || '').length + (c && c.sharedMoldWith ? 7 : 0) + ((c && c.machines) ? c.machines.length : 0), 0);
+      const C = __inoferAnaCache, dia = new Date().toDateString();
+      if (C && C.texto === textToUse && C.m === mIdx0 && C.basis === reachBasis0 && C.sort === sortByReach0 && C.cat === cat0 && C.catFirma === catFirma && C.dia === dia && Date.now() - C.at < 120000) {
+        window.__inoferExcluidasR = C.excl;
+        return __inoferCopiaAna(C.lista);
+      }
+      const res = __inoferAnalizarPlanilla(textToUse, forcedMIndex);
+      __inoferAnaCache = { texto: textToUse, m: mIdx0, basis: reachBasis0, sort: sortByReach0, cat: cat0, catFirma, dia, at: Date.now(), lista: res, excl: window.__inoferExcluidasR };
+      return __inoferCopiaAna(res);
+    }
+    function __inoferAnalizarPlanilla(rawText, forcedMIndex) {
+      const textToUse = rawText;
       const rawItems = parseDemandTextToItems(textToUse);
       const reachBasis = document.getElementById('autoGanttReachBasis')?.value || 'disp';
       const sortByReach = document.getElementById('autoGanttSortByReach')?.checked !== false;
       const mIdx = (forcedMIndex !== undefined) ? forcedMIndex : getSelectedMonthIndexFromUI();
+      // índices (mismo resultado que .find: se queda con el PRIMERO de cada código)
+      const idxCat = new Map();
+      partsCatalog.forEach(x => { const k = String((x && x.part) || '').toLowerCase(); if (!idxCat.has(k)) idxCat.set(k, x); });
+      const idxFila = new Map();
+      rawItems.forEach(d => { const k = d.part.trim().toLowerCase(); if (!idxFila.has(k)) idxFila.set(k, d); });
 
       const enriched = rawItems.map((req, idx) => {
         const cleanPart = req.part.trim();
-        const catEntry = partsCatalog.find(x => x.part.toLowerCase() === cleanPart.toLowerCase());
+        const catEntry = idxCat.get(cleanPart.toLowerCase());
         const sharedPartnerCode = catEntry?.sharedMoldWith ? String(catEntry.sharedMoldWith).trim() : '';
 
         // Basis reach in MONTHS
@@ -4593,7 +4630,7 @@ ${lines}${trendNote}`;
         // If shared mold partner exists in the sheet, take the minimum reach of the two sister parts
         let effectiveReachMonths = basisReachMonths;
         if (sharedPartnerCode) {
-          const sisterInList = rawItems.find(d => d.part.trim().toLowerCase() === sharedPartnerCode.toLowerCase());
+          const sisterInList = idxFila.get(sharedPartnerCode.toLowerCase());
           if (sisterInList) {
             const sisReach = reachBasis === 'oc' ? sisterInList.alcOcMonths : sisterInList.alcDispMonths;
             if (sisReach < effectiveReachMonths) effectiveReachMonths = sisReach;

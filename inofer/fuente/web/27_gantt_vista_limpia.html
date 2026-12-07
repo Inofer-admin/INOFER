@@ -183,9 +183,14 @@
         const b = e.target.closest('button'); if (!b) return;
         const sel = $('ganttWeekSelect');
         if (b.id === 'gtPrev' || b.id === 'gtNext') {
-          const i = sel.selectedIndex + (b.id === 'gtPrev' ? -1 : 1);
-          if (i < 0 || i >= sel.options.length) { if (window.showToast) showToast(b.id === 'gtPrev' ? 'Es la primera semana cargada' : 'Es la última semana cargada (creá una con Más → Nueva semana)'); return; }
-          sel.selectedIndex = i; sel.dispatchEvent(new Event('change', { bubbles: true }));
+          // (07/12/2026) por FECHA (antes: la opción de al lado en la lista, que no estaba en orden → saltaba de la 45 a la 38)
+          const orden = typeof window.inoferSemanasPorFecha === 'function' ? inoferSemanasPorFecha() : [...sel.options].map(o => o.value);
+          // La posición sale de la semana ACTIVA (no de la lista, que puede no tener todavía una semana recién llegada de la nube)
+          const actual = (typeof activeGanttWeekCode !== 'undefined' && activeGanttWeekCode) || sel.value;
+          const i = orden.indexOf(actual) + (b.id === 'gtPrev' ? -1 : 1);
+          if (i < 0 || i >= orden.length) { if (window.showToast) showToast(b.id === 'gtPrev' ? 'Es la primera semana cargada' : 'Es la última semana cargada (creá una con Más → Nueva semana)'); return; }
+          activeGanttWeekCode = orden[i];
+          renderGanttView(); // rearma la lista (ya con todas las semanas) y la grilla de la semana nueva
         } else if (b.id === 'gtGuardar') $('saveGanttBtn').click();
         else if (b.id === 'gtAuto') { if (oculto($('toggleAutoGanttPanelBtn'))) { if (window.showToast) showToast('Tu usuario no puede usar el armado automático'); return; } abrirSeccion('autoGanttMonthPanel', true); }
         else if (b.id === 'gtModoSem') { const o = $('ganttModeWeekBtn'); if (o) o.click(); setTimeout(actualizar, 50); }

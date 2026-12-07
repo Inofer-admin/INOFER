@@ -655,8 +655,10 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
         const sec = document.querySelector('#gtMenu [data-gt-sec="autoGanttMonthPanel"]'); if (sec) sec.click(); await w(100);
         const analizador = !document.getElementById('autoGanttMonthPanel').classList.contains('gt-cerrado') && document.getElementById('gtExtras').contains(document.getElementById('autoGanttMonthPanel'));
         window.inoferGanttVista.abrirSeccion('autoGanttMonthPanel');
-        const sel = document.getElementById('ganttWeekSelect'), i0 = sel.selectedIndex; document.getElementById('gtNext').click(); await w(200);
-        const avanzo = sel.selectedIndex === Math.min(i0 + 1, sel.options.length - 1);
+        // (07/12/2026) ▶ va a la semana siguiente POR FECHA (antes: la opción de al lado en la lista, que podía estar desordenada)
+        const sel = document.getElementById('ganttWeekSelect'), orden = inoferSemanasPorFecha(), i0 = orden.indexOf(activeGanttWeekCode);
+        document.getElementById('gtNext').click(); await w(200);
+        const avanzo = activeGanttWeekCode === orden[Math.min(i0 + 1, orden.length - 1)] && sel.value === activeGanttWeekCode;
         switchTab('dashboard'); await w(200);
         const fabFuera = document.getElementById('gtFab').classList.contains('gt-cerrado');
         return { selEnBarra, tiles, chatEnVentana, fab, abierto, items: items.join('|'), analizador, avanzo, fabFuera, grilla: !!document.getElementById('ganttWeeklyContainer') && vg.contains(document.getElementById('ganttWeeklyContainer')) };
@@ -2012,6 +2014,31 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       });
       ok(r.cnt.attr < 40 && r.cnt.nodos < 400, 'el Gantt quieto sigue cambiando solo: ' + JSON.stringify(r.cnt));
       ok(r.llamadas <= r.ordenes, 'la revisión del Gantt recalcula el avance de más: ' + r.llamadas + ' para ' + r.ordenes + ' órdenes');
+    });
+    await prueba('Gantt: ◀ ▶ y la lista de semanas van por fecha; el análisis de la planilla se guarda y entrega copias (07/12/2026)', async () => {
+      const r = await A.evaluate(async () => {
+        const w = ms => new Promise(res => setTimeout(res, ms));
+        const guard = JSON.parse(JSON.stringify(ganttWeeksData)), activa = activeGanttWeekCode;
+        const iso = d => d.toISOString().slice(0, 10); const base = new Date('2027-03-07T12:00:00');
+        // semanas cargadas en desorden (como en la planta): 3, 1, 2
+        [3, 1, 2].forEach(n => { const d = new Date(base); d.setDate(base.getDate() + n * 7); ganttWeeksData['SEM-ORD' + n] = { code: 'SEM-ORD' + n, name: 'Orden ' + n, startDate: iso(d), machines: { '200V': { items: [], aux: {} } } }; });
+        switchTab('gantt'); activeGanttWeekCode = 'SEM-ORD1'; renderGanttView(); await w(400);
+        const opciones = [...document.getElementById('ganttWeekSelect').options].map(o => o.value).filter(v => /SEM-ORD/.test(v));
+        const visitas = []; for (let i = 0; i < 2; i++) { document.getElementById('gtNext').click(); await w(500); visitas.push(activeGanttWeekCode); }
+        document.getElementById('gtPrev').click(); await w(500); visitas.push(activeGanttWeekCode);
+        // análisis: misma planilla → resultado guardado, pero cada llamada recibe su copia
+        const ta = document.getElementById('autoGanttPasteArea'); const antesTa = ta.value;
+        ta.value = [partsCatalog[0].part, '100', '500', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '1.2', '1.5'].join('\t');
+        const a1 = analyzeDemandListWithDatabase(undefined, 0); a1[0].qty = 999999;
+        const t0 = performance.now(); const a2 = analyzeDemandListWithDatabase(undefined, 0); const ms = performance.now() - t0;
+        ta.value = ta.value.replace('\t500\t', '\t700\t'); const a3 = analyzeDemandListWithDatabase(undefined, 0);
+        ta.value = antesTa;
+        Object.keys(ganttWeeksData).forEach(k => { if (!guard[k]) delete ganttWeeksData[k]; }); activeGanttWeekCode = activa; renderGanttView();
+        return { opciones, visitas, q2: a2[0] && a2[0].qty, q3: a3[0] && a3[0].qty, ms };
+      });
+      ok(r.opciones.join(',') === 'SEM-ORD1,SEM-ORD2,SEM-ORD3', 'la lista de semanas no está por fecha: ' + r.opciones);
+      ok(r.visitas.join(',') === 'SEM-ORD2,SEM-ORD3,SEM-ORD2', '◀ ▶ no siguen la fecha: ' + r.visitas);
+      ok(r.q2 === 500 && r.q3 === 700, 'el análisis guardado se contaminó o no se actualizó al cambiar la planilla: ' + JSON.stringify(r));
     });
     await prueba('Sin errores en la consola', async () => { ok(!A._errs.length && !(B && B._errs.length), 'errores: ' + A._errs.concat(B ? B._errs : []).slice(0, 3).join(' | ')); });
   } finally {

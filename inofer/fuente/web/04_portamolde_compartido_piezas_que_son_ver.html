@@ -193,9 +193,16 @@
     function inoferEsPiezaR(part) { return /-R(?![A-Za-z])/i.test(String(part || '').trim()); }
 
     // ---------- versión armada en cada portamolde
+    // (07/12/2026) velocidad: inoferArmadaDe() lo pedía por cada pieza del Gantt y se reagrupaba toda la base cada vez.
+    // Se guarda solo durante la tarea en curso (se borra al terminar), así cualquier cambio posterior de la base se ve.
+    let __inoferGruposPm = null;
     function inoferGruposPortamolde() {
+      const cat = partsCatalog || [];
+      if (__inoferGruposPm && __inoferGruposPm.cat === cat && __inoferGruposPm.n === cat.length) return __inoferGruposPm.g;
       const g = {};
-      (partsCatalog || []).forEach(x => { const pm = inoferPmNorm(x.portamolde); if (pm) (g[pm] = g[pm] || []).push(x); });
+      cat.forEach(x => { const pm = inoferPmNorm(x.portamolde); if (pm) (g[pm] = g[pm] || []).push(x); });
+      __inoferGruposPm = { cat, n: cat.length, g };
+      Promise.resolve().then(() => { __inoferGruposPm = null; });
       return g;
     }
     function inoferArmadaDe(pm) {
