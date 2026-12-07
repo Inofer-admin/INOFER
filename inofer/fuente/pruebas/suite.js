@@ -1994,6 +1994,25 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(g3.status === 'ok' && JSON.stringify(await leer()) === JSON.stringify(orig === undefined ? {} : orig), 'no se pudo volver a guardar el módulo después de la fila rota');
       await A.evaluate(async () => { await inoferCloudPost({ action: 'errBorrar', todo: true, token: inoferAuthToken() }); });
     });
+    await prueba('Velocidad del Gantt: quieto no se redibuja solo (sin bucles de cambios) y "Del Gantt" no recalcula todo (07/12/2026)', async () => {
+      const r = await A.evaluate(async () => {
+        switchTab('gantt'); await new Promise(res => setTimeout(res, 2500));
+        // 1) con el Gantt quieto no debe haber cambios de pantalla en bucle (antes: la clase del panel del armado 60 veces por segundo)
+        const cnt = { attr: 0, nodos: 0 };
+        const ob = new MutationObserver(ms => ms.forEach(m => { if (m.type === 'attributes') cnt.attr++; else cnt.nodos += m.addedNodes.length; }));
+        ob.observe(document.getElementById('viewGantt'), { childList: true, subtree: true, attributes: true, characterData: true });
+        await new Promise(res => setTimeout(res, 4500)); ob.disconnect();
+        // 2) la revisión de órdenes del Gantt calcula el avance de cada orden una sola vez por revisión
+        let llamadas = 0; const orig = window.computeOrderMetrics;
+        const muchas = []; for (let i = 0; i < 60; i++) muchas.push({ id: 'vg' + i, ordNumber: String(70000 + i), part: 'VG-' + i, machine: 'H-50', qtyTarget: 100, status: 'En Proceso', logs: [{ id: 'vgl' + i, date: '2026-01-02', startTime: '06:00', endTime: '14:00', okPcs: 1 }] });
+        const antes = productionOrders.slice(); muchas.forEach(o => productionOrders.push(o));
+        window.computeOrderMetrics = function () { llamadas++; return orig.apply(this, arguments); };
+        try { window.inoferOrdNavExtra && inoferOrdNavExtra(); } finally { window.computeOrderMetrics = orig; productionOrders.length = 0; antes.forEach(o => productionOrders.push(o)); }
+        return { cnt, llamadas, ordenes: antes.length + muchas.length };
+      });
+      ok(r.cnt.attr < 40 && r.cnt.nodos < 400, 'el Gantt quieto sigue cambiando solo: ' + JSON.stringify(r.cnt));
+      ok(r.llamadas <= r.ordenes, 'la revisión del Gantt recalcula el avance de más: ' + r.llamadas + ' para ' + r.ordenes + ' órdenes');
+    });
     await prueba('Sin errores en la consola', async () => { ok(!A._errs.length && !(B && B._errs.length), 'errores: ' + A._errs.concat(B ? B._errs : []).slice(0, 3).join(' | ')); });
   } finally {
     await b.close(); w.close(); srv.kill();

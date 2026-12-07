@@ -39,8 +39,11 @@
           });
           box.addEventListener('click', e => { if (e.target.closest('#gfMetaTodas') && editar()) { const v = metaDe(getActiveGanttWeek()).v; if (!v) return; Object.values(ganttWeeksData).forEach(x => { if (x && !(Number(x.metaFacturacion) > 0)) x.metaFacturacion = v; }); saveGanttWeeks(); firma = ''; render(); showToast('Meta aplicada a las semanas que no tenían'); } });
         }
-        if (nf === firma) return;
-        firma = nf;
+        // (07/12/2026) velocidad: con la sección cerrada se arma la tarjeta pero NO el gráfico (crearlo obliga a recalcular la
+        // pantalla en cada edición del Gantt). La firma lleva "cerrada", así al abrirla se vuelve a armar con el gráfico.
+        const cerrada = !!box.closest('.gt-cerrado, .hidden');
+        if (nf + (cerrada ? '|cerrada' : '') === firma) return;
+        firma = nf + (cerrada ? '|cerrada' : '');
         const color = pct == null ? 'from-slate-500 to-slate-400' : (pct >= 100 ? 'from-emerald-500 to-lime-400' : (pct >= 85 ? 'from-amber-500 to-emerald-400' : 'from-rose-500 to-amber-400'));
         box.innerHTML = `<div class="flex flex-wrap items-start justify-between gap-3">
             <div><div class="text-sm font-black text-lime-300">💲 Facturación de la semana · ${esc(w.code)}</div><div class="text-[11px] text-slate-400">Lo programado en el Gantt × precio sin IVA de cada pieza</div></div>
@@ -60,6 +63,7 @@
           </div>`;
         try { if (grafico) grafico.destroy(); } catch (e) { }
         grafico = null;
+        if (cerrada) return;
         const cv = $('gfCanvas');
         if (cv && typeof Chart === 'function') {
           grafico = new Chart(cv, { type: 'bar', data: { labels: top.map(t => t.part), datasets: [{ data: top.map(t => t.monto), backgroundColor: '#f59e0b', borderRadius: 5 }] },

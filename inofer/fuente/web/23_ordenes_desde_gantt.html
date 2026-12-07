@@ -42,6 +42,10 @@
       }
       const abierta = o => o.status !== 'Completada' && !(window.inoferCargaRapida && !inoferCargaRapida.abierta(o));
       function propuestas() {
+        // (07/12/2026) velocidad: "¿está abierta?" calcula el avance turno por turno; se guarda durante esta revisión
+        // (antes se recalculaba para cada pieza × cada orden, ~180.000 cálculos cada 5 s con 200 órdenes → Gantt trabado)
+        const abMemo = new Map();
+        const ab = o => { let v = abMemo.get(o); if (v === undefined) { v = abierta(o); abMemo.set(o, v); } return v; };
         const desdeNueva = lunesDe(hoy());
         const P = programado(desdeNueva);
         const L = [];
@@ -49,7 +53,7 @@
         // órdenes abiertas que ya cubren una pieza+máquina del Gantt
         Object.keys(P).forEach(k => {
           const x = P[k];
-          const o = ordenes().find(o => !usadas.has(o.id) && abierta(o) && norm(o.part) === norm(x.part) && maqDe(o) === x.maq && (!o.gantt || o.gantt.key === k));
+          const o = ordenes().find(o => !usadas.has(o.id) && norm(o.part) === norm(x.part) && maqDe(o) === x.maq && (!o.gantt || o.gantt.key === k) && ab(o));
           if (!o) return;
           usadas.add(o.id);
           if (!o.gantt) { L.push({ tipo: 'vincular', k, o, x, qty: Math.max(Number(o.qtyTarget) || 0, x.qty) }); return; }
@@ -66,7 +70,7 @@
         });
         // órdenes del Gantt que ya no están programadas
         ordenes().forEach(o => {
-          if (!o.gantt || !abierta(o) || usadas.has(o.id) || P[o.gantt.key]) return;
+          if (!o.gantt || usadas.has(o.id) || P[o.gantt.key] || !ab(o)) return;
           const otra = L.find(p => p.tipo === 'nueva' && norm(p.x.part) === norm(o.part) && !hechas(o));
           if (otra) { otra.tipo = 'mover'; otra.o = o; return; }
           L.push({ tipo: hechas(o) ? 'aviso' : 'borrar', k: o.gantt.key, o });
@@ -187,7 +191,7 @@
           const f = function () { const r = sg.apply(this, arguments); setTimeout(() => { const antes = cuenta; pintar(); if (cuenta > antes && puedeAprobar()) showToast(`📅 El Gantt cambió: hay ${cuenta} cambio${cuenta > 1 ? 's' : ''} de órdenes para revisar (Órdenes → Del Gantt)`); }, 300); return r; };
           f.__ord = true; window.saveGanttWeeks = f;
         }
-        pintar(); setInterval(pintar, 5000);
+        pintar(); setInterval(() => { if (!document.hidden) pintar(); }, 5000); // con la ventana oculta no hace falta
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 200)); else setTimeout(iniciar, 200);
     })();

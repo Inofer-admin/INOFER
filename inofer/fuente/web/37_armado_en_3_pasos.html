@@ -213,7 +213,8 @@
         vg.querySelectorAll('tr').forEach(tr => {
           const tds = tr.children; if (!tds[1] || !/UTILIZACI[ÓO]N SEMANAL/.test(tds[1].textContent)) return;
           [...tds].forEach(td => { if (td.getAttribute('colspan') !== '2') return; const p = parseFloat(String(td.textContent).replace(',', '.')); if (isNaN(p)) return;
-            td.style.background = p >= 98 ? 'rgba(249,115,22,0.22)' : (p >= 80 ? 'rgba(245,158,11,0.2)' : (p > 0 ? 'rgba(34,211,238,0.14)' : '')); });
+            const bg = p >= 98 ? 'rgba(249,115,22,0.22)' : (p >= 80 ? 'rgba(245,158,11,0.2)' : (p > 0 ? 'rgba(34,211,238,0.14)' : ''));
+            if (td.dataset.utilBg !== bg) { td.dataset.utilBg = bg; td.style.background = bg; } });
         });
       }
       // botón 📌 en cada pieza (columna Acción): el armado automático no la mueve
@@ -224,8 +225,13 @@
           const it = (((W.machines || {})[m] || {}).items || [])[i]; if (!it || it.isSharedCompanion) return;
           let b = del.parentElement.querySelector('.inofer-pin');
           if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'inofer-pin rounded px-1.5 py-0.5 text-[10px] font-bold border'; b.setAttribute('data-pin-mach', m); b.setAttribute('data-pin-idx', String(i)); del.parentElement.insertBefore(b, del); }
-          b.textContent = it.fijo ? '📌 fija' : '📌'; b.title = it.fijo ? 'Fija: el armado automático no la mueve. Tocá para soltarla.' : 'Fijar: que el armado automático no la mueva';
-          b.style.cssText = it.fijo ? 'background:#fef3c7;border-color:#f59e0b;color:#92400e' : 'background:#f8fafc;border-color:#cbd5e1;color:#475569';
+          // (07/12/2026) solo si cambió: reescribir lo mismo cada 2 s despertaba a los otros vigilantes de la pantalla
+          const est = it.fijo ? '1' : '0';
+          if (b.dataset.pinEst !== est) {
+            b.dataset.pinEst = est;
+            b.textContent = it.fijo ? '📌 fija' : '📌'; b.title = it.fijo ? 'Fija: el armado automático no la mueve. Tocá para soltarla.' : 'Fijar: que el armado automático no la mueva';
+            b.style.cssText = it.fijo ? 'background:#fef3c7;border-color:#f59e0b;color:#92400e' : 'background:#f8fafc;border-color:#cbd5e1;color:#475569';
+          }
         });
       }
       document.addEventListener('click', e => {

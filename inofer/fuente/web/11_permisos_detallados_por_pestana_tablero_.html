@@ -172,16 +172,25 @@
           if (Date.now() - ultimoAviso > 1500) { ultimoAviso = Date.now(); showToast('Tu usuario no tiene permiso para: ' + (NOMBRE[k] || k)); }
         }, true);
       });
+      // (07/12/2026) velocidad: antes hacía una búsqueda en TODA la página por cada selector (docenas) en cada cambio de
+      // pantalla, aunque no hubiera nada que ocultar (admin). Ahora: una sola búsqueda con los selectores negados y otra con
+      // lo que estaba oculto para volver a mostrarlo. Si un mismo elemento está negado por una clave, queda oculto.
       function aplicarOcultos() {
-        Object.keys(OCULTAR).forEach(k => {
-          const no = !inoferPuede(k);
-          OCULTAR[k].forEach(sel => document.querySelectorAll(sel).forEach(el => {
-            const target = (sel === '.inline-precio-input' || sel === '#cat_precio') ? (el.parentElement || el) : el;
-            if (no) { target.classList.add('hidden'); target.dataset.inoferPermOculto = '1'; }
-            else if (target.dataset.inoferPermOculto) { target.classList.remove('hidden'); delete target.dataset.inoferPermOculto; }
-          }));
-        });
+        const sels = [];
+        Object.keys(OCULTAR).forEach(k => { if (!inoferPuede(k)) OCULTAR[k].forEach(sel => sels.push(sel)); });
+        const ocultar = new Set();
+        const marcar = el => ocultar.add(el.matches('.inline-precio-input, #cat_precio') ? (el.parentElement || el) : el);
+        if (sels.length) {
+          try { document.querySelectorAll(sels.join(',')).forEach(marcar); }
+          catch (e) { sels.forEach(sel => { try { document.querySelectorAll(sel).forEach(marcar); } catch (x) { } }); }
+        }
+        ocultar.forEach(t => { t.classList.add('hidden'); t.dataset.inoferPermOculto = '1'; });
+        // volver a mostrar lo que dejó de estar negado; si nunca se ocultó nada (admin) no hace falta recorrer la página
+        if (!ocultar.size && !hayOcultos) return;
+        document.querySelectorAll('[data-inofer-perm-oculto]').forEach(t => { if (!ocultar.has(t)) { t.classList.remove('hidden'); delete t.dataset.inoferPermOculto; } });
+        hayOcultos = ocultar.size > 0;
       }
+      let hayOcultos = true; // la primera vez se revisa igual (puede haber marcas de otro usuario en este equipo)
       let pend = false;
       const obs = new MutationObserver(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; try { aplicarOcultos(); } catch (e) { } }); });
       function arrancarObs() { try { obs.observe(document.body, { childList: true, subtree: true }); } catch (e) { } }

@@ -112,8 +112,11 @@
         SECCIONES.forEach(s => {
           const el = $(s.id); if (!el) return;
           if (el.parentElement !== ex) ex.appendChild(el);
-          el.classList.toggle('gt-cerrado', !abiertos[s.id]);
-          if (s.id === 'autoGanttMonthPanel') el.classList.remove('hidden');
+          // (07/12/2026) solo si hace falta: classList.remove/toggle cuentan como cambio aunque la clase no esté, y este
+          // mismo vigilante lo veía y volvía a llamar a ordenar() en el cuadro siguiente → bucle de 60 veces por segundo
+          // con el Gantt abierto (la app se trababa).
+          if (el.classList.contains('gt-cerrado') !== !abiertos[s.id]) el.classList.toggle('gt-cerrado', !abiertos[s.id]);
+          if (s.id === 'autoGanttMonthPanel' && el.classList.contains('hidden')) el.classList.remove('hidden');
         });
         const vg = $('viewGantt'), wk = $('ganttWeeklyContainer'), mo = $('ganttMonthlyContainer');
         if (vg && ex && ex.parentElement === vg && vg.lastElementChild !== ex) vg.appendChild(ex);
@@ -134,7 +137,13 @@
         }
         visibilidadFlotante();
       }
-      function enGantt() { const vg = $('viewGantt'); return !!vg && !vg.classList.contains('hidden') && vg.offsetParent !== null; }
+      // (07/12/2026) velocidad: antes usaba vg.offsetParent, que obliga al navegador a recalcular el dibujo de TODA la página
+      // y se llamaba después de cada cambio del Gantt. Ahora mira solo las clases/estilos de la vista y de sus contenedores.
+      function enGantt() {
+        const vg = $('viewGantt'); if (!vg || vg.classList.contains('hidden') || !document.body.contains(vg)) return false;
+        for (let e = vg.parentElement; e && e !== document.body; e = e.parentElement) if (e.classList.contains('hidden') || e.style.display === 'none') return false;
+        return true;
+      }
       function visibilidadFlotante() {
         const fab = $('gtFab'), dr = $('gtDrawer'), chat = $('inoferGanttChat'); if (!fab || !dr) return;
         const ver = enGantt() && chat && !(chat.dataset.inoferPermOculto === '1');
@@ -151,6 +160,8 @@
         const el = $(id); if (!el) { if (window.showToast) showToast('Esa sección todavía no está disponible'); return; }
         abiertos[id] = forzar === true ? true : !abiertos[id]; guardar(); ordenar();
         if (abiertos[id]) { if (el.tagName === 'DETAILS') el.open = true; setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }
+        // el gráfico de facturación no se dibuja con la sección cerrada (parte 25): al abrirla se dibuja enseguida
+        if (abiertos[id] && id === 'ganttFactCard' && window.inoferGraficoFacturacion) { try { inoferGraficoFacturacion(); } catch (e) { } }
       }
       function menu() {
         const m = $('gtMenu'); const items = [];
@@ -227,8 +238,12 @@
         if (pend) return;
         if (muts.every(m => m.target && m.target.closest && m.target.closest('#gtTiles, #gtMenu'))) return;
         pend = true;
-        requestAnimationFrame(() => { pend = false; try { if (armar()) { actualizar(); } else visibilidadFlotante(); } catch (e) { } });
+        requestAnimationFrame(() => { pend = false; try { if (armar()) actualizarPronto(); else visibilidadFlotante(); } catch (e) { } });
       });
+      // las tarjetas de arriba (horas, utilización, facturación) se recalculan una vez cuando el Gantt deja de cambiar,
+      // no en cada cuadro de pantalla mientras se redibuja la grilla
+      let tAct = 0;
+      function actualizarPronto() { clearTimeout(tAct); tAct = setTimeout(() => { try { actualizar(); } catch (e) { } }, 250); }
       function iniciar() {
         try { armar(); actualizar(); topBarra(); } catch (e) { }
         const vg = $('viewGantt'); if (vg) obs.observe(vg, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
