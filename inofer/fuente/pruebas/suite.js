@@ -2152,6 +2152,8 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(p1 < p2, 'no están ordenadas por horas perdidas (12 h de cambio de molde > scrap)');
       ok(/12 h perdidas/.test(h) && /promedio de las 4 semanas anteriores: 3 h/.test(h), 'el hallazgo no muestra el dato y el promedio');
       ok(/SMED/.test(h) && /Producción \/ Matricería/.test(h) && /meta ≤ 3 h/.test(h), 'falta acción, responsable o meta');
+      ok((h.match(/>Correctiva</g) || []).length === 2 && (h.match(/>Preventiva</g) || []).length === 2 && /segregar y reinspeccionar/.test(h), 'cada acción tiene que traer una correctiva y una preventiva');
+      ok(/Correctiva: /.test(r.texto) && /Preventiva: /.test(r.texto), 'el resumen de texto no trae correctiva y preventiva');
       ok(/Criterio/.test(h) && /Supera en más de 30% el promedio/.test(h), 'falta el criterio que disparó la alerta');
       ok(/Seguimiento de las acciones de la semana anterior/.test(h) === false || /Indicador/.test(h), 'seguimiento mal armado');
       ok(/Ningún indicador superó los criterios/.test(r.antHtml), 'una semana normal no debería traer alertas');

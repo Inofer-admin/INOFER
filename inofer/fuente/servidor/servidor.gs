@@ -1677,13 +1677,26 @@ function hInf_() {
 const IDEAS_CRIT = { parMinH: 4, parSobreProm: 1.3, parSobreH: 1, parPctDisp: 0.15, parPctDispSinHist: 0.10,
   scrMinVol: 300, scrSobreMeta: 1.5, scrMinPp: 1, scrSobreHist: 1.5, scrMinPpHist: 2, scrSinRef: 8,
   planMin: 1000, planCumpl: 85, prevDias: 7, detDias: 3, datoMinH: 5, datoPct: 0.25, maxIdeas: 3 };
+// (10/12/2026) cada causa con DOS acciones: correctiva (resolver lo que pasó esta semana) y preventiva (que no vuelva)
 const IDEAS_ACCION = {
-  setup_molde: { area: 'Producción / Matricería', accion: 'Aplicar SMED al cambio de molde: relevar un cambio completo, separar tareas internas de externas y preparar molde, herramientas y precalentado antes de detener la máquina.' },
-  puesta_punto: { area: 'Producción / Calidad', accion: 'Estandarizar la puesta a punto: fijar la hoja de parámetros de arranque por pieza y analizar con 5 porqués las puestas a punto más largas de la semana.' },
-  mant_correctivo: { area: 'Mantenimiento', accion: 'Análisis de falla (5 porqués) de las intervenciones correctivas y evaluar qué tarea debe pasar al plan preventivo de la máquina.' },
-  mant_preventivo: { area: 'Mantenimiento', accion: 'Revisar la duración estándar de los preventivos y programarlos en ventanas de baja carga del Gantt.' },
-  falta_material: { area: 'Abastecimiento', accion: 'Revisar el abastecimiento por turno: material preparado antes del inicio del turno y punto de pedido de la aleación según el consumo programado.' },
-  falta_operario: { area: 'Producción / RR.HH.', accion: 'Revisar la cobertura de turnos y la polivalencia (matriz de habilidades) para la máquina afectada.' }
+  setup_molde: { area: 'Producción / Matricería',
+    correctiva: 'Revisar los cambios de molde de la semana en esta máquina, identificar el más largo y eliminar su causa inmediata (herramienta o insumo faltante, molde sin precalentar, espera de matricería).',
+    preventiva: 'Aplicar SMED: estandarizar el cambio con una lista de verificación, separar tareas internas de externas y dejar molde, herramientas y precalentado listos antes de detener la máquina.' },
+  puesta_punto: { area: 'Producción / Calidad',
+    correctiva: 'Analizar con 5 porqués las puestas a punto más largas de la semana y corregir los parámetros o condiciones que las provocaron.',
+    preventiva: 'Fijar la hoja de parámetros de arranque validados por pieza y registrarlos en cada arranque, para que el operario parta de valores conocidos.' },
+  mant_correctivo: { area: 'Mantenimiento',
+    correctiva: 'Completar la reparación de fondo de las fallas de la semana y verificar el componente afectado antes de liberar la máquina a producción.',
+    preventiva: 'Hacer el análisis de falla (5 porqués) e incorporar la inspección o el reemplazo del componente al plan preventivo de la máquina, con su frecuencia.' },
+  mant_preventivo: { area: 'Mantenimiento',
+    correctiva: 'Revisar por qué los preventivos de la semana excedieron su duración estándar y cerrar las tareas que quedaron pendientes.',
+    preventiva: 'Programar los preventivos en ventanas de baja carga del Gantt y actualizar su duración estándar con los tiempos reales.' },
+  falta_material: { area: 'Abastecimiento',
+    correctiva: 'Reponer el material faltante y asegurar la cobertura de los próximos turnos programados en esta máquina.',
+    preventiva: 'Dejar el material preparado antes del inicio de cada turno y fijar el punto de pedido de la aleación según el consumo programado en el Gantt.' },
+  falta_operario: { area: 'Producción / RR.HH.',
+    correctiva: 'Cubrir los turnos sin operario de la próxima semana con personal de otra máquina u otro turno.',
+    preventiva: 'Armar la matriz de polivalencia y capacitar al menos un reemplazo por puesto.' }
 };
 function promedioHist_(hist, f) {
   const v = (hist || []).filter(function (H) { return H && (H.turnos > 0); }).map(f).filter(function (x) { return x != null && isFinite(x); });
@@ -1702,7 +1715,7 @@ function ideasMejora_(R, hist, metaScrap, extra) {
   const gen = num_(R.cat.parada_maquina) + num_(R.cat.otros);
   const dato = R.paradas >= C.datoMinH && gen / R.paradas >= C.datoPct ? { id: 'D', area: 'Producción (supervisores de turno)', horas: gen, pct: gen / R.paradas * 100,
     titulo: 'Paradas sin causa específica', dato: n1(gen) + ' h de ' + n1(R.paradas) + ' h (' + n0(gen / R.paradas * 100) + '%) están cargadas como "Parada de máquina" u "Otros".',
-    accion: 'Cargar el código de parada específico en cada turno; sin eso no se puede atribuir el tiempo perdido a una causa.', indicador: '% de paradas sin causa específica', actual: gen / R.paradas * 100, meta: 10, mejor: 'menor', unidad: '%' } : null;
+    correctiva: 'Reclasificar con los supervisores las paradas genéricas de la semana con su código específico.', preventiva: 'Capacitar en los códigos de parada y verificar cada día que todos los turnos carguen el código específico.', indicador: '% de paradas sin causa específica', actual: gen / R.paradas * 100, meta: 10, mejor: 'menor', unidad: '%' } : null;
   // 1) paradas por máquina y causa (Pareto)
   Object.keys(R.catMaq || {}).forEach(function (m) {
     const disp = num_((R.maq[m] || {}).disp);
@@ -1719,7 +1732,7 @@ function ideasMejora_(R, hist, metaScrap, extra) {
       out.push({ id: 'P|' + m + '|' + cat, regla: 'Paradas', area: A.area, horas: h, titulo: catNombre_(cat) + ' en la ' + m,
         dato: n1(h) + ' h perdidas (' + n0(pct * 100) + '% del tiempo disponible de la máquina)' + (b != null ? '; promedio de las 4 semanas anteriores: ' + n1(b) + ' h.' : '; sin historia suficiente para comparar.'),
         criterio: pico ? 'Supera en más de 30% el promedio de 4 semanas.' : 'Consume más del ' + n0((b != null ? C.parPctDisp : C.parPctDispSinHist) * 100) + '% del tiempo disponible de la máquina.',
-        accion: A.accion, indicador: 'Horas de ' + catNombre_(cat).toLowerCase() + ' en la ' + m + ' por semana', actual: h, meta: Math.round(meta * 10) / 10, mejor: 'menor', unidad: ' h' });
+        correctiva: A.correctiva, preventiva: A.preventiva, indicador: 'Horas de ' + catNombre_(cat).toLowerCase() + ' en la ' + m + ' por semana', actual: h, meta: Math.round(meta * 10) / 10, mejor: 'menor', unidad: ' h' });
     });
   });
   // 2) scrap por pieza
@@ -1740,7 +1753,8 @@ function ideasMejora_(R, hist, metaScrap, extra) {
     out.push({ id: 'S|' + p, regla: 'Scrap', area: 'Calidad', horas: u ? exceso / u.v : 0, horasEst: !u || u.est, titulo: 'Scrap de la pieza ' + p + ' (' + (z.maq || '') + ')',
       dato: n1(sp) + '% de scrap sobre ' + n0(vol) + ' piezas inyectadas (' + n0(z.scrap) + ' u)' + (b != null ? '; promedio de 4 semanas: ' + n1(b) + '%' : '') + (causas.length ? '. Causa principal en control: ' + causas[0] + ' (' + n0(rechPorPieza[p][causas[0]]) + ' u)' : '') + '.',
       criterio: criterio,
-      accion: (recurrente ? 'Es la segunda semana seguida: abrir una no conformidad con método 8D. ' : '') + 'Hacer el Pareto de defectos de la pieza y verificar los parámetros de inyección y la temperatura de molde contra el plan de control.',
+      correctiva: 'Contener: segregar y reinspeccionar las piezas producidas, y verificar los parámetros de inyección y la temperatura de molde contra el plan de control antes de seguir produciendo.',
+      preventiva: (recurrente ? 'Es la segunda semana seguida: abrir una no conformidad con método 8D. ' : 'Hacer el Pareto de defectos y el análisis de causa raíz. ') + 'Actualizar el plan de control con la causa encontrada para detectarla antes.',
       indicador: 'Scrap de la pieza ' + p, actual: sp, meta: Math.round((ref || (metaScrap || 3)) * 10) / 10, mejor: 'menor', unidad: '%' });
   });
   // 3) cumplimiento del plan
@@ -1752,7 +1766,8 @@ function ideasMejora_(R, hist, metaScrap, extra) {
       out.push({ id: 'C', regla: 'Plan', area: 'Planificación', horas: falt.reduce(function (a, x) { return a + x.h; }, 0), horasEst: falt.some(function (x) { return x.est; }), titulo: 'Cumplimiento del plan: ' + n0(cumpl) + '%',
         dato: 'Faltaron ' + n0(tot) + ' piezas de lo programado; el ' + n0(tot ? topF / tot * 100 : 0) + '% se concentra en ' + top.map(function (x) { return x.p + ' (' + (x.m || '—') + ', ' + n0(x.f) + ' u)'; }).join(', ') + '.',
         criterio: 'Cumplimiento menor al ' + C.planCumpl + '% con más de ' + n0(C.planMin) + ' piezas programadas.',
-        accion: 'Reprogramar el faltante en el Gantt (📋 Falta programar) y revisar el estándar de u/h de esas piezas contra lo real: si el estándar es optimista, el plan nace incumplible.',
+        correctiva: 'Reprogramar el faltante en el Gantt (📋 Falta programar), priorizando las piezas con menor alcance de stock.',
+        preventiva: 'Revisar el estándar de u/h de esas piezas contra lo real y cargar el plan con la utilización real de cada máquina: si el estándar es optimista, el plan nace incumplible.',
         indicador: 'Cumplimiento del plan', actual: cumpl, meta: 90, mejor: 'mayor', unidad: '%' });
     }
   }
@@ -1769,7 +1784,8 @@ function ideasMejora_(R, hist, metaScrap, extra) {
     if (corr) partes.push(n1(corr) + ' h de correctivo en la semana');
     out.push({ id: 'M|' + m, regla: 'Mantenimiento', area: 'Mantenimiento', horas: corr, riesgo: true, titulo: 'Mantenimiento atrasado en la ' + m,
       dato: partes.join('; ') + '.', criterio: 'Preventivo vencido hace ' + C.prevDias + ' días o más, u OP detenida por rotura hace ' + C.detDias + ' días o más.',
-      accion: (x.prev.length ? 'Programar el preventivo atrasado en la próxima ventana de baja carga del Gantt. ' : '') + (x.det.length ? 'Definir fecha de reparación de la rotura y reprogramar la OP en otra máquina compatible si la demora sigue.' : ''),
+      correctiva: (x.prev.length ? 'Ejecutar el preventivo atrasado en la próxima ventana de baja carga del Gantt. ' : '') + (x.det.length ? 'Definir fecha de reparación de la rotura y reprogramar la OP en otra máquina compatible si la demora sigue.' : '') || 'Ejecutar las tareas de mantenimiento pendientes.',
+      preventiva: (x.prev.length ? 'Revisar la frecuencia del plan preventivo y dejarle fecha fija en el Gantt para que no vuelva a vencerse.' : 'Analizar la causa de la rotura e incorporar su inspección al plan preventivo de la máquina.'),
       indicador: 'Preventivos vencidos en la ' + m, actual: x.prev.length, meta: 0, mejor: 'menor', unidad: '' });
   });
   // Pareto: primero lo que más horas cuesta; el riesgo de mantenimiento entra con al menos 2 h para no quedar siempre último
@@ -1804,7 +1820,7 @@ function htmlIdeas_(I, seg) {
   const fmt = function (v, u) { return v == null ? '—' : (u === '%' ? n1(v) + '%' : (u === ' h' ? n1(v) + ' h' : n0(v))); };
   let c = H.titulo('Acciones de mejora recomendadas', I.ideas.length ? 'ordenadas por horas perdidas' : '');
   c += '<tr><td style="padding:0 28px">';
-  if (I.dato) c += '<div style="border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px;color:#78350f"><b>Calidad del dato.</b> ' + e(I.dato.dato) + ' ' + e(I.dato.accion) + ' <span style="color:#92400e">Responsable: ' + e(I.dato.area) + '. Meta: menos del ' + n0(I.dato.meta) + '%.</span></div>';
+  if (I.dato) c += '<div style="border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px;color:#78350f"><b>Calidad del dato.</b> ' + e(I.dato.dato) + '<br><b>Correctiva:</b> ' + e(I.dato.correctiva) + '<br><b>Preventiva:</b> ' + e(I.dato.preventiva) + '<br><span style="color:#92400e">Responsable: ' + e(I.dato.area) + '. Meta: menos del ' + n0(I.dato.meta) + '%.</span></div>';
   if (!I.ideas.length) c += '<div style="font-size:13px;color:#475569">Ningún indicador superó los criterios de alerta esta semana.</div>';
   I.ideas.forEach(function (i, k) {
     const imp = i.riesgo ? 'Riesgo' + (i.horas ? ' · ' + n1(i.horas) + ' h' : '') : ((i.horasEst ? '≈ ' : '') + n1(i.horas) + ' h' + (i.regla !== 'Paradas' ? ' equivalentes' : ''));
@@ -1814,7 +1830,8 @@ function htmlIdeas_(I, seg) {
       '<table role="presentation" style="width:100%;border-collapse:collapse;font-size:13px;line-height:1.5">' +
       '<tr><td style="width:96px;color:#64748b;vertical-align:top;padding:1px 0">Hallazgo</td><td style="padding:1px 0">' + e(i.dato) + '</td></tr>' +
       '<tr><td style="color:#64748b;vertical-align:top;padding:1px 0">Criterio</td><td style="padding:1px 0;color:#475569">' + e(i.criterio) + '</td></tr>' +
-      '<tr><td style="color:#64748b;vertical-align:top;padding:1px 0">Acción</td><td style="padding:1px 0">' + e(i.accion) + '</td></tr>' +
+      '<tr><td style="color:#b91c1c;vertical-align:top;padding:1px 0;font-weight:700">Correctiva</td><td style="padding:1px 0">' + e(i.correctiva) + '</td></tr>' +
+      '<tr><td style="color:#047857;vertical-align:top;padding:1px 0;font-weight:700">Preventiva</td><td style="padding:1px 0">' + e(i.preventiva) + '</td></tr>' +
       '<tr><td style="color:#64748b;vertical-align:top;padding:1px 0">Responsable</td><td style="padding:1px 0">' + e(i.area) + '</td></tr>' +
       '<tr><td style="color:#64748b;vertical-align:top;padding:1px 0">Indicador</td><td style="padding:1px 0">' + e(i.indicador) + ': <b>' + fmt(i.actual, i.unidad) + '</b> → meta ' + (i.mejor === 'mayor' ? '≥ ' : '≤ ') + fmt(i.meta, i.unidad) + '</td></tr></table></div>';
   });
@@ -1835,7 +1852,7 @@ function textoIdeas_(I) {
   const H = hInf_(), n1 = H.n1;
   let t = '\n💡 Acciones de mejora:\n';
   if (I.dato) t += '• Calidad del dato: ' + I.dato.dato + '\n';
-  I.ideas.forEach(function (i, k) { t += (k + 1) + '. ' + i.titulo + ' (' + (i.riesgo ? 'riesgo' : n1(i.horas) + ' h') + ') → ' + i.accion.split('.')[0] + '. Resp.: ' + i.area + '\n'; });
+  I.ideas.forEach(function (i, k) { t += (k + 1) + '. ' + i.titulo + ' (' + (i.riesgo ? 'riesgo' : n1(i.horas) + ' h') + '). Resp.: ' + i.area + '\n   Correctiva: ' + i.correctiva.split('. ')[0].replace(/\.$/, '') + '.\n   Preventiva: ' + i.preventiva.split('. ')[0].replace(/\.$/, '') + '.\n'; });
   return t;
 }
 function htmlInforme_(R, P, verPrecios, extra) {
