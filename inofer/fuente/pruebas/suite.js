@@ -1504,7 +1504,7 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       const r3 = await A.evaluate(() => { const t = l => l.filter(c => /^3[67]-/.test(c)).length;
         inoferCargaRapida.abrir({ maq: 'H50' }); const sel = () => { const f = document.querySelector('#crParadasList .cr-pcod'); return f ? [...f.options].map(o => o.value) : null; };
         return { v200: t(inoferCodigosDe('200V')), z30: t(inoferCodigosDe('Z30')), h50: t(inoferCodigosDe('H50')), todos: t(INOFER_28_CODES), cat: [window.INOFER_CODIGO_CATEGORIA[36], window.INOFER_CODIGO_CATEGORIA[37]] }; });
-      ok(r3.v200 === 0 && r3.z30 === 2 && r3.h50 === 2 && r3.todos === 2 && r3.cat.join() === 'puesta_punto,puesta_punto', 'códigos 36-37 solo Z30/H50: ' + JSON.stringify(r3));
+      ok(r3.v200 === 0 && r3.z30 === 2 && r3.h50 === 2 && r3.todos === 2 && r3.cat.join() === 'mant_correctivo,puesta_punto', 'códigos 36-37 solo Z30/H50 (36-Cambio de pico es mantenimiento correctivo desde el 10/12/2026): ' + JSON.stringify(r3));
       const V = await equipo(b); await ingresar(V, 'vesol', 'tab333'); await V.waitForTimeout(1200);
       const v = await V.evaluate(async () => { const d = await inoferCloudPost({ action: 'solListar', token: inoferAuthToken() }); const e = await inoferCloudPost({ action: 'msgEstado', token: inoferAuthToken() }); const u = await inoferCloudPost({ action: 'solActualizar', token: inoferAuthToken(), id: (d.solicitudes[0] || {}).id, estado: 'resuelta' }); return { ve: (d.solicitudes || []).some(s => s.titulo === 'SOL-PRUEBA-ADMIN'), flag: e.solVerTodas, responde: u.status }; });
       await V.context().close();
@@ -2118,14 +2118,14 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
         const w = ms => new Promise(res => setTimeout(res, ms));
         const nom = (GANTT_MACHINES_CONFIG.find(x => x.id === '200V') || {}).name || '200V';
         // 4 semanas "normales" (3 h de cambio de molde, scrap 2 %) y una semana mala (12 h de cambio de molde, scrap 9 % en IM-1)
-        const sem = ['2027-02-01', '2027-02-08', '2027-02-15', '2027-02-22', '2027-03-01'];
+        const sem = ['2027-02-01', '2027-02-08', '2027-02-15', '2027-02-22', '2027-03-01', '2027-03-08'];
         const logs = [];
         sem.forEach((l, i) => {
           const mala = i === 4;
           for (let d = 0; d < 5; d++) {
             const f = new Date(l + 'T12:00:00'); f.setDate(f.getDate() + d); const fe = f.toISOString().slice(0, 10);
             logs.push({ id: 'im-' + i + '-' + d, date: fe, turno: 'Mañana', startTime: '06:00', endTime: '14:00', okPcs: 600, scrapPcs: mala ? 60 : 12, operator: 'X',
-              paradas: [{ codigo: '1-Cambio de molde', min: mala ? 144 : 36 }] });
+              paradas: [{ codigo: '1-Cambio de molde', min: mala ? 144 : 36 }].concat(mala ? [{ codigo: '13-Poros', min: 60 }] : []).concat(i === 5 ? [{ codigo: '36-Cambio de pico', min: 60 }] : []) });
           }
         });
         productionOrders.push({ id: 'ord-im', ordNumber: '8801', part: 'IM-1', machine: nom, qtyTarget: 100000, unitsPerHour: 100, status: 'En Proceso', logs });
@@ -2134,6 +2134,7 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
         const con = await inoferCloudPost({ action: 'informeSemanal', token: t, semana: '2027-03-01', ideas: true });
         const ant = await inoferCloudPost({ action: 'informeSemanal', token: t, semana: '2027-02-22', ideas: true });
         const sin = await inoferCloudPost({ action: 'informeSemanal', token: t, semana: '2027-03-01' });
+        const pico = await inoferCloudPost({ action: 'informeSemanal', token: t, semana: '2027-03-08', ideas: true });
         // ventana del informe: botón 💡 que muestra u oculta las acciones
         try { localStorage.removeItem('inofer_informe_ideas_v1'); } catch (e) { }
         inoferInformeSemanal('2027-03-01'); await w(2500);
@@ -2143,7 +2144,7 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
         if (btn) { btn.click(); await w(2500); ui.boton2 = btn.textContent; ui.sinVentana = !/Acciones de mejora recomendadas/.test(fr()); btn.click(); await w(300); }
         document.querySelectorAll('.fixed.inset-0').forEach(x => { if (x.querySelector('#infFrame')) x.remove(); });
         const i = productionOrders.findIndex(o => o.id === 'ord-im'); productionOrders.splice(i, 1); saveProductionOrders(); await w(2500);
-        return { html: con.html || '', texto: con.texto || '', err: con.error, antHtml: ant.html || '', sinHtml: sin.html || '', ui };
+        return { html: con.html || '', texto: con.texto || '', err: con.error, antHtml: ant.html || '', sinHtml: sin.html || '', ui, picoHtml: pico.html || '' };
       });
       const h = r.html; if (process.env.VOLCAR_INFORME) require('fs').writeFileSync(process.env.VOLCAR_INFORME, h);
       ok(/Acciones de mejora recomendadas/.test(h), 'el informe no tiene la sección de acciones: ' + (r.err || ''));
@@ -2152,12 +2153,16 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(p1 < p2, 'no están ordenadas por horas perdidas (12 h de cambio de molde > scrap)');
       ok(/12 h perdidas/.test(h) && /promedio de las 4 semanas anteriores: 3 h/.test(h), 'el hallazgo no muestra el dato y el promedio');
       ok(/SMED/.test(h) && /Producción \/ Matricería/.test(h) && /meta ≤ 3 h/.test(h), 'falta acción, responsable o meta');
-      ok((h.match(/>Correctiva</g) || []).length === 2 && (h.match(/>Preventiva</g) || []).length === 2 && /segregar y reinspeccionar/.test(h), 'cada acción tiene que traer una correctiva y una preventiva');
+      ok((h.match(/>Correctiva</g) || []).length === 3 && (h.match(/>Preventiva</g) || []).length === 3 && /segregar y reinspeccionar/.test(h), 'cada acción tiene que traer una correctiva y una preventiva');
       ok(/Correctiva: /.test(r.texto) && /Preventiva: /.test(r.texto), 'el resumen de texto no trae correctiva y preventiva');
       ok(/Criterio/.test(h) && /Supera en más de 30% el promedio/.test(h), 'falta el criterio que disparó la alerta');
       ok(/Seguimiento de las acciones de la semana anterior/.test(h) === false || /Indicador/.test(h), 'seguimiento mal armado');
       ok(/Ningún indicador superó los criterios/.test(r.antHtml), 'una semana normal no debería traer alertas');
       ok(r.ui.boton === '💡 Acciones de mejora: SÍ' && r.ui.conVentana && r.ui.boton2 === '💡 Acciones de mejora: NO' && r.ui.sinVentana, 'el botón 💡 de la ventana no muestra/oculta las acciones: ' + JSON.stringify(r.ui));
+      ok(/Poros y ampollas en la 200V/.test(h) && /desgasificado/.test(h) && /Proceso \/ Calidad/.test(h), 'los poros no salen como causa de fundición con su acción');
+      ok(!/Calidad del dato/.test(h), 'un defecto con código (13-Poros) no es una parada sin causa');
+      ok(/Cambio de pico en la 200V/.test(r.picoHtml) && /Mantenimiento correctivo/.test(r.picoHtml) && /Seguimiento de las acciones/.test(r.picoHtml), 'el cambio de pico tiene que salir solo, como mantenimiento correctivo, con seguimiento');
+      if (process.env.VOLCAR_INFORME) require('fs').writeFileSync(process.env.VOLCAR_INFORME.replace('.html', '_pico.html'), r.picoHtml);
       ok(r.sinHtml && !/Acciones de mejora/.test(r.sinHtml), 'sin pedirlas (botón 💡 en NO o envío automático en prueba) no deberían aparecer');
       ok(/Acciones de mejora/.test(r.texto) && /Cambio de molde en la 200V/.test(r.texto), 'el resumen de texto no trae las acciones');
     });

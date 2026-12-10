@@ -1532,9 +1532,20 @@ function accionAuditoria(u, body) {
 // =====================================================================
 const COD_CAT_SRV = { 1: 'setup_molde', 23: 'setup_molde', 24: 'setup_molde', 20: 'puesta_punto', 21: 'puesta_punto', 28: 'puesta_punto',
   2: 'parada_maquina', 3: 'parada_maquina', 5: 'parada_maquina', 6: 'parada_maquina', 7: 'parada_maquina', 8: 'parada_maquina', 9: 'parada_maquina', 12: 'parada_maquina', 13: 'parada_maquina', 16: 'parada_maquina', 25: 'parada_maquina', 26: 'parada_maquina', 27: 'parada_maquina',
-  4: 'mant_correctivo', 10: 'mant_correctivo', 11: 'mant_correctivo', 14: 'mant_correctivo', 17: 'mant_correctivo', 18: 'mant_preventivo', 29: 'mant_preventivo', 31: 'mant_preventivo', 32: 'puesta_punto', 33: 'mant_preventivo', 34: 'mant_preventivo', 35: 'mant_preventivo', 36: 'puesta_punto', 37: 'puesta_punto', 30: 'falta_material', 19: 'falta_operario', 15: 'otros', 22: 'otros' };
+  4: 'mant_correctivo', 10: 'mant_correctivo', 11: 'mant_correctivo', 14: 'mant_correctivo', 17: 'mant_correctivo', 18: 'mant_preventivo', 29: 'mant_preventivo', 31: 'mant_preventivo', 32: 'puesta_punto', 33: 'mant_preventivo', 34: 'mant_preventivo', 35: 'mant_preventivo', 36: 'mant_correctivo', 37: 'puesta_punto', 30: 'falta_material', 19: 'falta_operario', 15: 'otros', 22: 'otros' };
 const CATS_SRV = [['parada_maquina', 'Parada de máquina'], ['setup_molde', 'Cambio de molde'], ['puesta_punto', 'Puesta a punto'], ['mant_preventivo', 'Mant. preventivo'], ['mant_correctivo', 'Mant. correctivo'], ['falta_material', 'Falta de material'], ['falta_operario', 'Falta de operario'], ['otros', 'Otros']];
 const MAQ_SRV = [['200V', 'Italpresse 200 Tn (V)'], ['200N', 'Italpresse 200 Tn (N)'], ['180', 'Italpresse 180 Tn'], ['H50', 'H-50'], ['Z30', 'Italpresse 30 Tn (Z-30)']];
+// (10/12/2026) Causas de FUNDICIÓN para el informe y las acciones de mejora: cada código de parada va a un grupo con
+// sentido en inyección de aluminio y zamak (defectos de proceso, fusión, molde, servicios…). Las 8 categorías de siempre
+// del tablero no cambian. Los partes de horas sin código van por su categoría (GRUPO_CAT_SRV).
+const GRUPO_COD_SRV = { 1: 'setup_molde', 23: 'piston', 37: 'piston', 32: 'puesta_punto',
+  13: 'porosidad', 6: 'porosidad', 8: 'llenado', 9: 'llenado', 2: 'desmoldeo', 3: 'desmoldeo', 5: 'desmoldeo', 12: 'rebaba', 7: 'aspecto',
+  20: 'fusion', 21: 'fusion', 24: 'fusion', 25: 'fusion', 28: 'fusion', 26: 'servicios', 27: 'servicios',
+  4: 'molde_correctivo', 10: 'molde_correctivo', 11: 'molde_correctivo', 14: 'molde_correctivo', 17: 'molde_correctivo',
+  16: 'maquina_correctivo', 36: 'pico', 18: 'mant_preventivo', 29: 'mant_preventivo', 31: 'mant_preventivo', 33: 'mant_preventivo', 34: 'mant_preventivo', 35: 'mant_preventivo',
+  30: 'falta_material', 19: 'falta_operario', 15: 'organizacion', 22: 'organizacion' };
+const GRUPO_CAT_SRV = { setup_molde: 'setup_molde', puesta_punto: 'puesta_punto', mant_correctivo: 'maquina_correctivo', mant_preventivo: 'mant_preventivo',
+  falta_material: 'falta_material', falta_operario: 'falta_operario', parada_maquina: 'sin_causa', otros: 'sin_causa' };
 function maqId_(txt) {
   const t = String(txt || '').toLowerCase().replace(/\s+/g, ' ').trim();
   for (let i = 0; i < MAQ_SRV.length; i++) if (t === MAQ_SRV[i][0].toLowerCase() || t === MAQ_SRV[i][1].toLowerCase()) return MAQ_SRV[i][0];
@@ -1561,8 +1572,8 @@ function datosSemana_(mods, registros, lunes) {
   const R = { lunes: lunes, domingo: dom, ok: 0, scrap: 0, baja: 0, disp: 0, cat: {}, codigos: {}, maq: {}, piezas: {}, turnos: 0, facturado: 0, sinPrecio: 0, kg: {} };
   CATS_SRV.forEach(function (c) { R.cat[c[0]] = 0; });
   MAQ_SRV.forEach(function (m) { R.maq[m[0]] = { ok: 0, scrap: 0, disp: 0, paradas: 0, correctivo: 0 }; });
-  R.catMaq = {}; R.uph = {}; R.progMaq = {}; // (10/12/2026) para las ideas de mejora: horas por máquina y causa, u/h por pieza
-  const sumCat_ = function (m, cat, h) { if (!h) return; const x = R.catMaq[m] = R.catMaq[m] || {}; x[cat] = (x[cat] || 0) + h; };
+  R.grpMaq = {}; R.uph = {}; R.progMaq = {}; // (10/12/2026) para las acciones de mejora: horas por máquina y causa de fundición, u/h por pieza
+  const sumGrp_ = function (m, g, h) { if (!h) return; const x = R.grpMaq[m] = R.grpMaq[m] || {}; x[g] = (x[g] || 0) + h; };
   (mods.orders || []).forEach(function (o) {
     if (DEMO_ORD_SRV[o.id]) return;
     const m = maqId_(o.machine); const c = catalogo[String(o.part || '').toLowerCase()] || {};
@@ -1585,7 +1596,7 @@ function datosSemana_(mods, registros, lunes) {
       const ps = (l.paradas && l.paradas.length) ? l.paradas : (l.stopCode ? [{ codigo: l.stopCode, min: l.stopMinutes }] : []);
       ps.forEach(function (p) {
         const cod = parseInt(String(p.codigo || ''), 10), hh = num_(p.min) / 60, cat = COD_CAT_SRV[cod] || 'otros';
-        R.cat[cat] += hh; R.maq[m].paradas += hh; if (cat === 'mant_correctivo') R.maq[m].correctivo += hh; sumCat_(m, cat, hh);
+        R.cat[cat] += hh; R.maq[m].paradas += hh; if (cat === 'mant_correctivo') R.maq[m].correctivo += hh; sumGrp_(m, GRUPO_COD_SRV[cod] || 'sin_causa', hh);
         const k = String(p.codigo || 'Sin código'); R.codigos[k] = (R.codigos[k] || 0) + hh;
       });
     });
@@ -1595,7 +1606,7 @@ function datosSemana_(mods, registros, lunes) {
     const m = maqId_(r.machine);
     if (!R.maq[m]) R.maq[m] = { ok: 0, scrap: 0, disp: 0, paradas: 0, correctivo: 0 };
     R.disp += num_(r.available); R.maq[m].disp += num_(r.available); R.turnos++;
-    CATS_SRV.forEach(function (c) { const h = num_(r[c[0]]); R.cat[c[0]] += h; R.maq[m].paradas += h; if (c[0] === 'mant_correctivo') R.maq[m].correctivo += h; sumCat_(m, c[0], h); });
+    CATS_SRV.forEach(function (c) { const h = num_(r[c[0]]); R.cat[c[0]] += h; R.maq[m].paradas += h; if (c[0] === 'mant_correctivo') R.maq[m].correctivo += h; sumGrp_(m, GRUPO_CAT_SRV[c[0]] || 'sin_causa', h); });
     (r.paradas || []).forEach(function (p) { const k = String(p.codigo || 'Sin código'); R.codigos[k] = (R.codigos[k] || 0) + num_(p.min) / 60; });
   });
   R.paradas = CATS_SRV.reduce(function (s, c) { return s + R.cat[c[0]]; }, 0);
@@ -1677,26 +1688,59 @@ function hInf_() {
 const IDEAS_CRIT = { parMinH: 4, parSobreProm: 1.3, parSobreH: 1, parPctDisp: 0.15, parPctDispSinHist: 0.10,
   scrMinVol: 300, scrSobreMeta: 1.5, scrMinPp: 1, scrSobreHist: 1.5, scrMinPpHist: 2, scrSinRef: 8,
   planMin: 1000, planCumpl: 85, prevDias: 7, detDias: 3, datoMinH: 5, datoPct: 0.25, maxIdeas: 3 };
-// (10/12/2026) cada causa con DOS acciones: correctiva (resolver lo que pasó esta semana) y preventiva (que no vuelva)
+// (10/12/2026) cada causa de fundición con DOS acciones: correctiva (resolver lo de esta semana) y preventiva (que no vuelva)
 const IDEAS_ACCION = {
-  setup_molde: { area: 'Producción / Matricería',
+  setup_molde: { nombre: 'Cambio de molde', area: 'Producción / Matricería',
     correctiva: 'Revisar los cambios de molde de la semana en esta máquina, identificar el más largo y eliminar su causa inmediata (herramienta o insumo faltante, molde sin precalentar, espera de matricería).',
     preventiva: 'Aplicar SMED: estandarizar el cambio con una lista de verificación, separar tareas internas de externas y dejar molde, herramientas y precalentado listos antes de detener la máquina.' },
-  puesta_punto: { area: 'Producción / Calidad',
+  piston: { nombre: 'Cambio de pistón', area: 'Producción / Mantenimiento',
+    correctiva: 'Revisar los cambios de pistón de la semana: si fueron por desgaste o agarre, verificar el pistón, el contenedor y su lubricación antes de volver a inyectar.',
+    preventiva: 'Agrupar en el Gantt las piezas por diámetro de pistón para reducir cambios, y fijar la vida útil del pistón por golpes con reemplazo programado.' },
+  puesta_punto: { nombre: 'Puesta a punto', area: 'Producción / Calidad',
     correctiva: 'Analizar con 5 porqués las puestas a punto más largas de la semana y corregir los parámetros o condiciones que las provocaron.',
-    preventiva: 'Fijar la hoja de parámetros de arranque validados por pieza y registrarlos en cada arranque, para que el operario parta de valores conocidos.' },
-  mant_correctivo: { area: 'Mantenimiento',
+    preventiva: 'Fijar la hoja de parámetros de arranque validados por pieza (temperatura de metal y molde, velocidades, conmutación) y registrarlos en cada arranque.' },
+  porosidad: { nombre: 'Poros y ampollas', area: 'Proceso / Calidad',
+    correctiva: 'Verificar la temperatura del metal y del molde contra la hoja de parámetros, el desgasificado del baño (aluminio) y el estado de venteos y rebosaderos del molde; segregar las piezas sospechosas.',
+    preventiva: 'Fijar la frecuencia de desgasificado y control del baño por turno (aluminio), controlar la dosificación de desmoldante para no generar gases y revisar con matricería venteos y rebosaderos.' },
+  llenado: { nombre: 'Dificultad de llenado y pliegues', area: 'Proceso / Calidad',
+    correctiva: 'Verificar la temperatura del metal y del molde y la velocidad de segunda fase, y ajustarlas dentro de la ventana validada de la pieza.',
+    preventiva: 'Validar la ventana de parámetros de la pieza (temperaturas, velocidades, punto de conmutación) y controlar la termorregulación para que el molde arranque a temperatura.' },
+  desmoldeo: { nombre: 'Arrastre y pieza agarrada', area: 'Proceso / Matricería',
+    correctiva: 'Revisar las superficies del molde en la zona afectada (metal pegado, marcas), pulir y verificar que el desmoldante llegue a esa zona.',
+    preventiva: 'Estandarizar la dosificación y el patrón de rociado del desmoldante, controlar la temperatura del molde y programar el pulido del molde por cantidad de golpes.' },
+  rebaba: { nombre: 'Exceso de rebabas', area: 'Proceso / Matricería',
+    correctiva: 'Verificar la fuerza de cierre, la limpieza del plano de partición y el desgaste del molde en la zona de la rebaba.',
+    preventiva: 'Incluir el control del plano de partición y de la fuerza de cierre en el preventivo del molde, y llevar la vida del molde por golpes.' },
+  aspecto: { nombre: 'Manchas y marcas', area: 'Proceso / Calidad',
+    correctiva: 'Revisar la dosificación de desmoldante, la temperatura del molde y la limpieza de las piezas; segregar las afectadas.',
+    preventiva: 'Estandarizar el desmoldante (tipo, dilución y tiempo de rociado) y la temperatura de trabajo del molde por pieza.' },
+  fusion: { nombre: 'Horno y fusión', area: 'Fusión',
+    correctiva: 'Revisar las paradas de horno de la semana (calentamiento, vaciado, crisol, quemador, desgasificado) y corregir su causa: carga de lingote insuficiente, falla de quemador o estado del crisol.',
+    preventiva: 'Programar la carga del horno según el consumo del Gantt para tener siempre metal a temperatura, y el mantenimiento preventivo de quemador y crisol.' },
+  servicios: { nombre: 'Gas y energía', area: 'Servicios de planta',
+    correctiva: 'Registrar cada corte con duración y causa, reclamarlo al proveedor y verificar el horno y la máquina antes de volver a producir.',
+    preventiva: 'Evaluar un respaldo (reserva de gas, protección eléctrica) y un procedimiento de arranque seguro de horno y máquina después de un corte.' },
+  molde_correctivo: { nombre: 'Fallas de molde', area: 'Matricería',
+    correctiva: 'Reparar la falla del molde y verificar el componente (noyo, figura, corredera, expulsión o circuito de agua) antes de volver a producción.',
+    preventiva: 'Hacer el análisis de falla (5 porqués) y armar el preventivo del molde por golpes: inspección de noyos, correderas, expulsores y circuitos de refrigeración.' },
+  maquina_correctivo: { nombre: 'Fallas de la inyectora', area: 'Mantenimiento',
     correctiva: 'Completar la reparación de fondo de las fallas de la semana y verificar el componente afectado antes de liberar la máquina a producción.',
     preventiva: 'Hacer el análisis de falla (5 porqués) e incorporar la inspección o el reemplazo del componente al plan preventivo de la máquina, con su frecuencia.' },
-  mant_preventivo: { area: 'Mantenimiento',
+  pico: { nombre: 'Cambio de pico', area: 'Mantenimiento correctivo',
+    correctiva: 'Identificar la causa de cada cambio de pico (obstrucción, fisura, desgaste o falta de temperatura) y verificar la resistencia y la temperatura del pico.',
+    preventiva: 'Fijar la vida útil del pico por golpes u horas con reemplazo programado, controlar su temperatura en el arranque y tener un pico de repuesto listo.' },
+  mant_preventivo: { nombre: 'Mantenimiento preventivo', area: 'Mantenimiento',
     correctiva: 'Revisar por qué los preventivos de la semana excedieron su duración estándar y cerrar las tareas que quedaron pendientes.',
     preventiva: 'Programar los preventivos en ventanas de baja carga del Gantt y actualizar su duración estándar con los tiempos reales.' },
-  falta_material: { area: 'Abastecimiento',
-    correctiva: 'Reponer el material faltante y asegurar la cobertura de los próximos turnos programados en esta máquina.',
-    preventiva: 'Dejar el material preparado antes del inicio de cada turno y fijar el punto de pedido de la aleación según el consumo programado en el Gantt.' },
-  falta_operario: { area: 'Producción / RR.HH.',
+  falta_material: { nombre: 'Falta de material', area: 'Abastecimiento',
+    correctiva: 'Reponer el material faltante y asegurar la cobertura de lingote o fardo de los próximos turnos programados en esta máquina.',
+    preventiva: 'Dejar el material preparado antes del inicio de cada turno y fijar el punto de pedido de cada aleación según el consumo programado en el Gantt.' },
+  falta_operario: { nombre: 'Falta personal', area: 'Producción',
     correctiva: 'Cubrir los turnos sin operario de la próxima semana con personal de otra máquina u otro turno.',
-    preventiva: 'Armar la matriz de polivalencia y capacitar al menos un reemplazo por puesto.' }
+    preventiva: 'Armar la matriz de polivalencia y capacitar al menos un reemplazo por puesto.' },
+  organizacion: { nombre: 'Máquina sin programa', area: 'Planificación',
+    correctiva: 'Asignar trabajo a la máquina para la próxima semana (📋 Falta programar).',
+    preventiva: 'Mantener el Gantt programado con al menos una semana de anticipación para cada máquina.' }
 };
 function promedioHist_(hist, f) {
   const v = (hist || []).filter(function (H) { return H && (H.turnos > 0); }).map(f).filter(function (x) { return x != null && isFinite(x); });
@@ -1712,27 +1756,29 @@ function ideasMejora_(R, hist, metaScrap, extra) {
   const C = IDEAS_CRIT, out = [], H = hInf_(), n0 = H.n0, n1 = H.n1;
   if (!R || !R.turnos) return { ideas: [], dato: null, sinDatos: true };
   // calidad del dato: si mucho tiempo está cargado como "parada de máquina" u "otros", el análisis por causa no es confiable
-  const gen = num_(R.cat.parada_maquina) + num_(R.cat.otros);
+  // (10/12/2026) "sin causa" = paradas sin código o con código desconocido, y partes de horas cargados como "Parada de máquina"/"Otros"
+  // sin código. Los códigos de defecto (13-Poros, 6-Ampollas…) SÍ tienen causa y no cuentan acá.
+  const gen = Object.keys(R.grpMaq || {}).reduce(function (a, m) { return a + num_(R.grpMaq[m].sin_causa); }, 0);
   const dato = R.paradas >= C.datoMinH && gen / R.paradas >= C.datoPct ? { id: 'D', area: 'Producción (supervisores de turno)', horas: gen, pct: gen / R.paradas * 100,
-    titulo: 'Paradas sin causa específica', dato: n1(gen) + ' h de ' + n1(R.paradas) + ' h (' + n0(gen / R.paradas * 100) + '%) están cargadas como "Parada de máquina" u "Otros".',
+    titulo: 'Paradas sin causa específica', dato: n1(gen) + ' h de ' + n1(R.paradas) + ' h (' + n0(gen / R.paradas * 100) + '%) no tienen un código de parada que diga la causa.',
     correctiva: 'Reclasificar con los supervisores las paradas genéricas de la semana con su código específico.', preventiva: 'Capacitar en los códigos de parada y verificar cada día que todos los turnos carguen el código específico.', indicador: '% de paradas sin causa específica', actual: gen / R.paradas * 100, meta: 10, mejor: 'menor', unidad: '%' } : null;
-  // 1) paradas por máquina y causa (Pareto)
-  Object.keys(R.catMaq || {}).forEach(function (m) {
+  // 1) paradas por máquina y causa de fundición (Pareto)
+  Object.keys(R.grpMaq || {}).forEach(function (m) {
     const disp = num_((R.maq[m] || {}).disp);
-    Object.keys(R.catMaq[m]).forEach(function (cat) {
+    Object.keys(R.grpMaq[m]).forEach(function (cat) {
       if (!IDEAS_ACCION[cat]) return;
-      const h = num_(R.catMaq[m][cat]); if (h < C.parMinH) return;
-      const b = promedioHist_(hist, function (W) { return num_((W.catMaq && W.catMaq[m] || {})[cat]); });
+      const h = num_(R.grpMaq[m][cat]); if (h < C.parMinH) return;
+      const b = promedioHist_(hist, function (W) { return num_((W.grpMaq && W.grpMaq[m] || {})[cat]); });
       const pct = disp ? h / disp : 0;
       const pico = b != null && h >= b * C.parSobreProm + C.parSobreH;
       const cronico = b != null ? pct >= C.parPctDisp : pct >= C.parPctDispSinHist;
       if (!pico && !cronico) return;
       const meta = pico ? b : h * 0.8;
       const A = IDEAS_ACCION[cat];
-      out.push({ id: 'P|' + m + '|' + cat, regla: 'Paradas', area: A.area, horas: h, titulo: catNombre_(cat) + ' en la ' + m,
+      out.push({ id: 'P|' + m + '|' + cat, regla: 'Paradas', area: A.area, horas: h, titulo: A.nombre + ' en la ' + m,
         dato: n1(h) + ' h perdidas (' + n0(pct * 100) + '% del tiempo disponible de la máquina)' + (b != null ? '; promedio de las 4 semanas anteriores: ' + n1(b) + ' h.' : '; sin historia suficiente para comparar.'),
-        criterio: pico ? 'Supera en más de 30% el promedio de 4 semanas.' : 'Consume más del ' + n0((b != null ? C.parPctDisp : C.parPctDispSinHist) * 100) + '% del tiempo disponible de la máquina.',
-        correctiva: A.correctiva, preventiva: A.preventiva, indicador: 'Horas de ' + catNombre_(cat).toLowerCase() + ' en la ' + m + ' por semana', actual: h, meta: Math.round(meta * 10) / 10, mejor: 'menor', unidad: ' h' });
+        criterio: pico ? (b < 0.05 ? 'No había ocurrido en las 4 semanas anteriores.' : 'Supera en más de 30% el promedio de 4 semanas.') : 'Consume más del ' + n0((b != null ? C.parPctDisp : C.parPctDispSinHist) * 100) + '% del tiempo disponible de la máquina.',
+        correctiva: A.correctiva, preventiva: A.preventiva, indicador: 'Horas de ' + A.nombre.toLowerCase() + ' en la ' + m + ' por semana', actual: h, meta: Math.round(meta * 10) / 10, mejor: 'menor', unidad: ' h' });
     });
   });
   // 2) scrap por pieza
@@ -1796,11 +1842,11 @@ function ideasMejora_(R, hist, metaScrap, extra) {
 // Valor del mismo indicador en otra semana (para el seguimiento)
 function valorIndicador_(id, R) {
   const p = String(id).split('|');
-  if (p[0] === 'P') return R.turnos ? num_(((R.catMaq || {})[p[1]] || {})[p[2]]) : null;
+  if (p[0] === 'P') return R.turnos ? num_(((R.grpMaq || {})[p[1]] || {})[p[2]]) : null;
   if (p[0] === 'S') { const z = R.piezas[p.slice(1).join('|')]; return z && z.ok + z.scrap >= 100 ? z.scrap / (z.ok + z.scrap) * 100 : null; }
   if (p[0] === 'C') return R.programado ? R.ok / R.programado * 100 : null;
   if (p[0] === 'M') return (R.preventivosVencidos || []).filter(function (x) { return (maqId_(x.maquina) || x.maquina) === p[1] && x.dias >= IDEAS_CRIT.prevDias; }).length;
-  if (p[0] === 'D') return R.paradas ? (num_(R.cat.parada_maquina) + num_(R.cat.otros)) / R.paradas * 100 : null;
+  if (p[0] === 'D') return R.paradas ? Object.keys(R.grpMaq || {}).reduce(function (a, m) { return a + num_(R.grpMaq[m].sin_causa); }, 0) / R.paradas * 100 : null;
   return null;
 }
 function seguimientoIdeas_(previas, R) {
