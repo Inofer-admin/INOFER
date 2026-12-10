@@ -419,7 +419,7 @@ Pedido: ${frase}`;
         let week = getActiveGanttWeek();
         if (!week) return salida('No hay ninguna semana abierta en el Gantt.');
         let ops = [];
-        let respuestaIA = '';
+        let respuestaIA = '', usoIA = false, corregido = false;
         const fn = norm(texto);
         const local = /^(deshace|deshacer|volve atras|anula|undo|ayuda|que podes hacer|comandos|que hiciste|que cambiaste|detall|dame (el )?detalle)/.test(fn);
         if (!local && typeof inoferIaDisponible === 'function' && inoferIaDisponible()) {
@@ -427,9 +427,7 @@ Pedido: ${frase}`;
           try {
             const r = await pedirIA(texto, sel, { puedeEditar, puedePrecios });
             ops = Array.isArray(r.ops) ? r.ops : [];
-            respuestaIA = String(r.respuesta || '').trim();
-            historialIA.push({ role: 'user', text: texto }, { role: 'model', text: JSON.stringify({ respuesta: respuestaIA, ops }) });
-            if (historialIA.length > 16) historialIA = historialIA.slice(-16);
+            respuestaIA = String(r.respuesta || '').trim(); usoIA = true;
           } catch (e) { ops = []; respuestaIA = ''; console.warn('IA:', e.message); }
           if (!opciones.devolver) mostrarEscribiendo(false);
         }
@@ -439,14 +437,21 @@ Pedido: ${frase}`;
           // pedidos de "aumentar N piezas" sin día: se reparten en la semana
           ops = ops.map(o => o.op === 'error' && /(aument|sub[ií]|agreg|sum)/.test(fn) ? (aumentoLocal(texto, week) || o) : o);
         }
-        const respuestas = [], avisos = [], errores = [], detalles = [];
+        let respuestas = [], avisos = [], errores = [], detalles = [], porOp = [];
         let cambio = false, nCambios = 0;
         const quiereDetalle = /detall|explic|que hiciste|que cambiaste|mostra(me)? (los )?cambios|paso a paso|desglos|por maquina|por dia|completo/.test(norm(texto));
         const copia = JSON.stringify(ganttWeeksData);
         const semanaAntes = activeGanttWeekCode;
-        const tocadas = new Set([activeGanttWeekCode]);
+        let tocadas = new Set([activeGanttWeekCode]);
         let grande = false;
-        for (const op of ops) {
+        // (10/12/2026) aplicar una lista de operaciones; anota qué pasó con cada una para devolvérselo a la IA
+        const correr = lista => {
+          respuestas = []; avisos = []; errores = []; detalles = []; porOp = [];
+          cambio = false; nCambios = 0; tocadas = new Set([activeGanttWeekCode]); grande = false;
+          week = getActiveGanttWeek();
+        for (const op of lista) {
+          const e0 = errores.length, a0 = avisos.length;
+          try {
           if (op && op.semana && op.op !== 'week') {
             const cs = (window.inoferResolverSemana && inoferResolverSemana(op.semana, !/^(show|free|donde|facturacion)$/.test(op.op))) || Object.keys(ganttWeeksData).find(c => norm(c) === norm(op.semana) || norm(c) === norm('SEM-' + String(op.semana).replace(/\D/g, '')));
             if (!cs) { errores.push(`No existe la semana ${op.semana}.`); continue; }
@@ -538,6 +543,33 @@ Pedido: ${frase}`;
           if (!puedeEditar) { errores.push('Tu usuario solo puede ver el Gantt, no modificarlo. Pedile permiso de edición al administrador.'); break; }
           try { const linea = '✓ ' + esc(aplicar(op, week, avisos)); detalles.push(linea); if (quiereDetalle) respuestas.push(linea); cambio = true; nCambios++; }
           catch (e) { errores.push(typeof e === 'string' ? e : ('Error: ' + (e && e.message))); }
+          } finally { porOp.push({ op, errores: errores.slice(e0), avisos: avisos.slice(a0).filter(x => /^⚠️/.test(x)) }); }
+        }
+        };
+        correr(ops);
+        // (10/12/2026) VUELTA DE VERIFICACIÓN: si algo no se pudo (pistón, portamolde, máquina, capacidad, lote mínimo…),
+        // se deshace en memoria, se le cuenta a la IA qué pasó con cada operación y se le pide que corrija. Una vuelta
+        // como mucho (cada una tarda unos segundos). Lo que al final se aplica o se muestra para revisar es lo corregido.
+        const conProblemas = () => porOp.filter(x => x.errores.length || x.avisos.length);
+        if (usoIA && ops.length && puedeEditar && !ops.some(o => o && o.op === 'undo') && conProblemas().length) {
+          const informe = porOp.map((x, i) => `${i + 1}. ${JSON.stringify(x.op)} → ${x.errores.length ? 'NO SE PUDO: ' + x.errores.join(' | ') : 'ok'}${x.avisos.length ? ' · AVISO: ' + x.avisos.join(' | ') : ''}`).join('\n');
+          ganttWeeksData = JSON.parse(copia); activeGanttWeekCode = semanaAntes;
+          if (!opciones.devolver) mostrarEscribiendo(true, 'Revisando…');
+          try {
+            const r2 = await pedirIA(texto, sel, { puedeEditar, puedePrecios }, [
+              { role: 'model', text: JSON.stringify({ respuesta: respuestaIA, ops }) },
+              { role: 'user', text: 'RESULTADO DE TUS OPERACIONES (todavía no se aplicó nada):\n' + informe + '\n\nCorregí el plan: devolvé el JSON completo con TODAS las operaciones finales (no solo las que fallaron). Buscá otra máquina compatible, otro día u otra semana con horas libres. Si no hay alternativa razonable, devolvé solo las que funcionan y explicá en "respuesta", en una o dos oraciones, qué no se pudo y por qué.' }
+            ]);
+            const ops2 = Array.isArray(r2.ops) ? r2.ops : null;
+            if (ops2) { ops = ops2; respuestaIA = String(r2.respuesta || '').trim(); corregido = true; }
+          } catch (e) { console.warn('IA (corrección):', e.message); }
+          if (!opciones.devolver) mostrarEscribiendo(false);
+          ganttWeeksData = JSON.parse(copia); activeGanttWeekCode = semanaAntes;
+          correr(ops);
+        }
+        if (usoIA) {
+          historialIA.push({ role: 'user', text: texto }, { role: 'model', text: JSON.stringify({ respuesta: respuestaIA, ops }) });
+          if (historialIA.length > 16) historialIA = historialIA.slice(-16);
         }
         const esUndo = ops.some(o => o.op === 'undo');
         if (cambio && !esUndo && !opciones.devolver && (grande || nCambios >= 4 || [...tocadas].filter(c => ganttWeeksData[c] && JSON.stringify(ganttWeeksData[c]) !== JSON.stringify((JSON.parse(copia) || {})[c])).length > 1)) {
@@ -758,7 +790,68 @@ Pedido: ${frase}`;
 
       // ---------- IA: entender pedidos escritos como a una persona ----------
       let historialIA = [];
-      function contextoIA(sel, perm) {
+      // (10/12/2026) lo que la IA necesita para ACONSEJAR y no solo para obedecer: qué falta programar (pedido − stock −
+      // programado), cómo van las órdenes abiertas y qué pistón está montado. Cada lista con tope para no hacerla lenta.
+      function pendientesIA(perm) {
+        try {
+          if (!window.inoferFaltaProgramar) return null;
+          const r = inoferFaltaProgramar.calcular();
+          if (!r || r.sinPlanilla) return { sinPlanilla: true };
+          if (r.error) return null;
+          return { total: r.lista.length, desdeLunes: r.desde, meses: r.meses, lista: r.lista.slice(0, 40).map(x => {
+            const o = { p: x.part, falta: Math.round(x.falta), pedido: Math.round(x.pedido), programado: Math.round(x.prog), horas: Math.round(x.horas * 10) / 10 };
+            if (isFinite(x.alc)) o.alcanceMeses = Math.round(x.alc * 100) / 100;
+            if (x.etiqueta) o.urgencia = x.etiqueta;
+            if (!x.enBase) o.noEstaEnLaBase = true;
+            return o;
+          }) };
+        } catch (e) { return null; }
+      }
+      function ordenesIA() {
+        try {
+          const L = (typeof productionOrders !== 'undefined' ? productionOrders : []).map(o => {
+            const hechas = typeof inoferOkReal === 'function' ? inoferOkReal(o) : (o.logs || []).reduce((a, l) => a + (Number(l.okPcs) || 0), 0);
+            const ult = (o.logs || []).reduce((m, l) => (l.date && l.date > m ? l.date : m), '');
+            return { op: o.ordNumber, p: o.part, maq: o.machine, objetivo: Number(o.qtyTarget) || 0, hechas, estado: o.status || '', ultimoTurno: ult || null };
+          }).filter(o => o.estado !== 'Completada' && !(o.objetivo && o.hechas >= o.objetivo));
+          L.sort((a, b) => String(b.ultimoTurno || '').localeCompare(String(a.ultimoTurno || '')));
+          return { abiertas: L.length, lista: L.slice(0, 60).map(o => Object.assign(o, { faltan: Math.max(0, o.objetivo - o.hechas) })) };
+        } catch (e) { return null; }
+      }
+      function pistonesIA() {
+        try {
+          if (typeof inoferPistones === 'undefined' || !inoferPistones || !inoferPistones.maquinas) return null;
+          const o = {}; Object.keys(inoferPistones.maquinas).forEach(m => { const c = inoferPistones.maquinas[m] || {}; o[m] = { montado: Number(c.montado) || null, disponibles: c.disponibles || [] }; });
+          return { porMaquina: o, horasCambio: Number(inoferPistones.horasCambio) || null };
+        } catch (e) { return null; }
+      }
+      // Base de piezas recortada: con miles de piezas, mandarlas todas hacía cada pregunta lenta (~20.000 palabras) y más
+      // fácil de confundir. Va: lo programado cerca, lo nombrado en el pedido (código o descripción), lo pendiente, las
+      // órdenes abiertas y, si se nombra una máquina, las piezas que pueden ir en ella. Con 300 piezas o menos va entera.
+      function piezasParaIA(texto, extras) {
+        const cat = (typeof partsCatalog !== 'undefined' ? partsCatalog : []).filter(c => c && c.part && !(typeof inoferEsPiezaR === 'function' && inoferEsPiezaR(c.part)));
+        if (cat.length <= 300) return { lista: cat, parcial: false, total: cat.length };
+        const K = x => norm(x).trim();
+        const quiero = new Set(extras.map(K));
+        const t = norm(texto);
+        const tokens = (t.match(/[a-z0-9][a-z0-9\-\/\.]{2,}/g) || []).filter(w => /\d/.test(w) || w.length >= 5);
+        const t2 = t.replace(/\b([a-z])[\s-]+(\d)/g, '$1$2').replace(/(\d)[\s-]+([a-z])\b/g, '$1$2');
+        const maqs = MAQS().filter(m => new RegExp('(^|[^a-z0-9])' + norm(m).replace(/[^a-z0-9]/g, '') + '($|[^a-z0-9])').test(t2));
+        const elegidas = [], ya = new Set();
+        const meter = c => { const k = K(c.part); if (!ya.has(k)) { ya.add(k); elegidas.push(c); } };
+        cat.forEach(c => { if (quiero.has(K(c.part))) meter(c); });
+        tokens.forEach(w => {
+          const conDig = /\d/.test(w); let n = 0;
+          for (const c of cat) {
+            if (n >= 40) break;
+            const pk = K(c.part);
+            if (conDig ? pk.includes(w) : (w.length >= 5 && norm(c.desc || '').includes(w))) { meter(c); n++; }
+          }
+        });
+        maqs.forEach(m => { let n = 0; for (const c of cat) { if (n >= 150) break; if ((c.machines || []).includes(m)) { meter(c); n++; } } });
+        return { lista: elegidas, parcial: true, total: cat.length };
+      }
+      function contextoIA(sel, perm, texto) {
         const cap = capDia();
         const semanas = sel.map(c => ganttWeeksData[c]).filter(Boolean).map(w => {
           const maquinas = {};
@@ -772,7 +865,22 @@ Pedido: ${frase}`;
           if (perm.puedePrecios && typeof inoferFacturacion === 'function') out.facturacionSinIVA = Math.round(inoferFacturacion(w).total);
           return out;
         });
-        const catalogo = (typeof partsCatalog !== 'undefined' ? partsCatalog : []).filter(c => c && c.part && !(typeof inoferEsPiezaR === 'function' && inoferEsPiezaR(c.part))).map(c => {
+        // todas las semanas con algo programado, desde 4 semanas atrás (para que entienda "la semana 46" sin elegirla)
+        const hoyIso = new Date().toISOString().slice(0, 10);
+        const desdeCal = (() => { const d = new Date(); d.setDate(d.getDate() - 28); return d.toISOString().slice(0, 10); })();
+        const calendario = Object.keys(ganttWeeksData).map(c => {
+          const w = ganttWeeksData[c], inf = window.inoferSemanaInfo ? inoferSemanaInfo(c) : null; const porMaquina = {};
+          Object.keys(w.machines || {}).forEach(m => { const L = ((w.machines[m] || {}).items || []).filter(it => !it.isSharedCompanion).map(it => ({ p: it.part, u: (it.dailyQty || []).reduce((a, b) => a + (Number(b) || 0), 0) })).filter(x => x.u); if (L.length) porMaquina[m] = L; });
+          return { codigo: c, numero: inf ? inf.num : null, fechas: inf ? inf.rango : '', lunes: inf ? inf.lunes : '', porMaquina };
+        }).filter(x => x.codigo === activeGanttWeekCode || sel.includes(x.codigo) || (Object.keys(x.porMaquina).length && (!x.lunes || x.lunes >= desdeCal))).sort((a, b) => String(a.lunes).localeCompare(String(b.lunes)));
+        const pendientes = pendientesIA(perm), ordenes = ordenesIA();
+        const extras = [];
+        semanas.forEach(w => Object.values(w.maquinas).forEach(m => m.piezas.forEach(x => extras.push(x.pieza))));
+        calendario.forEach(w => Object.values(w.porMaquina).forEach(L => L.forEach(x => extras.push(x.p))));
+        ((pendientes && pendientes.lista) || []).forEach(x => extras.push(x.p));
+        ((ordenes && ordenes.lista) || []).forEach(x => extras.push(x.p));
+        const base = piezasParaIA(texto || '', extras);
+        const catalogo = base.lista.map(c => {
           const o = { p: c.part, maq: (c.machines || []).join('/'), uh: Number(c.unitsPerHour) || 0 };
           const lm = typeof inoferLoteMinDe === 'function' ? inoferLoteMinDe(c.part) : 0; if (lm) o.lote = lm;
           if (perm.puedePrecios && Number(c.precio) > 0) o.precio = Number(c.precio);
@@ -780,19 +888,14 @@ Pedido: ${frase}`;
           if (Number(c.pistonMm)) o.pis = Number(c.pistonMm);
           return o;
         });
-        // todas las semanas con algo programado (para que entienda "la semana 46" sin elegirla)
-        const hoyIso = new Date().toISOString().slice(0, 10);
-        const calendario = Object.keys(ganttWeeksData).map(c => {
-          const w = ganttWeeksData[c], inf = window.inoferSemanaInfo ? inoferSemanaInfo(c) : null; const porMaquina = {};
-          Object.keys(w.machines || {}).forEach(m => { const L = ((w.machines[m] || {}).items || []).filter(it => !it.isSharedCompanion).map(it => ({ p: it.part, u: (it.dailyQty || []).reduce((a, b) => a + (Number(b) || 0), 0) })).filter(x => x.u); if (L.length) porMaquina[m] = L; });
-          return { codigo: c, numero: inf ? inf.num : null, fechas: inf ? inf.rango : '', lunes: inf ? inf.lunes : '', porMaquina };
-        }).filter(x => Object.keys(x.porMaquina).length || x.codigo === activeGanttWeekCode).sort((a, b) => String(a.lunes).localeCompare(String(b.lunes)));
         const infA = window.inoferSemanaInfo ? inoferSemanaInfo(activeGanttWeekCode) : null;
         return { hoy: hoyIso, numeroSemanaDeHoy: window.inoferSemanasEnTexto ? (inoferSemanasEnTexto('esta semana')[0] || {}).num : null, semanasDelPedido: semanas, semanaActiva: activeGanttWeekCode, numeroSemanaActiva: infA ? infA.num : null, calendario, capacidadHorasPorDia: cap,
           diasIndice: '0=domingo,1=lunes,2=martes,3=miércoles,4=jueves,5=viernes,6=sábado (se trabaja lunes a viernes salvo que pidan sábado)',
           setupPorMaquinaHoras: Object.fromEntries(MAQS().map(m => [m, typeof inoferSetupDe === 'function' ? inoferSetupDe(m).total : 0])),
           maquinasFueraDeServicio: MAQS().map(m => ({ m, e: typeof inoferMaquinaEstado === 'function' ? inoferMaquinaEstado(m) : { activa: true } })).filter(x => !x.e.activa).map(x => ({ maquina: x.m, motivo: x.e.motivo, desde: x.e.desde || null, hasta: x.e.hasta || null })),
-          puedeModificar: perm.puedeEditar, puedeVerPrecios: perm.puedePrecios, catalogo };
+          pendientes, ordenesAbiertas: ordenes, pistones: pistonesIA(),
+          puedeModificar: perm.puedeEditar, puedeVerPrecios: perm.puedePrecios, catalogo,
+          catalogoParcial: base.parcial ? `Van ${base.lista.length} de ${base.total} piezas de la base (las del plan, las pendientes, las de órdenes abiertas y las que coinciden con el pedido). Si la pieza que piden no está, decí que no la encontrás y pedí el código.` : false };
       }
       const SISTEMA_IA = `Sos el asistente de programación (Gantt) de la planta de inyección INOFER, en Argentina. Hablás en español rioplatense, como un compañero de planta: claro y BREVE (una o dos oraciones), sin detallar lo que hacés salvo que te lo pidan.
 Entendé el pedido aunque esté mal escrito, con abreviaturas o códigos incompletos (ej: "la 26608" = pieza que empieza con 26608). Usá el catálogo y el plan que te paso.
@@ -818,15 +921,22 @@ Operaciones:
 {"op":"clear_week","semana":"46","mach"|null}  vaciar una semana (las piezas fijas 📌 quedan)
 {"op":"free","semana":"47"|null,"mach"|null}  horas libres por máquina y día
 {"op":"donde","part"}  en qué semanas y máquinas está programada una pieza
-Reglas de planta que respeta la app (no hace falta que las verifiques, pero tenelas en cuenta al proponer): piezas terminadas en -R no se inyectan; piezas del mismo portamolde (pm) no pueden estar en máquina el mismo día; cada pieza solo en sus máquinas compatibles (maq) y con su pistón (pis); no se programa nada en maquinasFueraDeServicio en esas fechas; no se programa menos que el lote mínimo (lote) salvo pedido explícito; cada pieza nueva en una máquina suma su set-up; capacidad por día según capacidadHorasPorDia.
+DATOS PARA ACONSEJAR (pueden venir vacíos):
+- "pendientes": lo que FALTA PROGRAMAR = pedido del mes − stock − lo ya programado desde este lunes. "alcanceMeses" menor = más urgente (menos de 1 = se queda sin stock este mes); "horas" = horas de máquina que lleva. Si "sinPlanilla", falta subir la planilla de análisis (Gantt → ⚡ Automático): decilo si te preguntan qué programar.
+- "ordenesAbiertas": órdenes de producción sin terminar con objetivo, hechas, faltan y último turno cargado.
+- "pistones": pistón montado hoy y disponibles por máquina; "horasCambio" = horas que lleva cambiarlo. Preferí no cambiar el pistón montado si hay otra opción.
+Cuando pregunten qué conviene programar, si llegan con un pedido o qué hacer con horas libres, cruzá pendientes + horas libres (horasUsadasPorDia vs capacidadHorasPorDia) + máquinas compatibles + pistón montado, y proponé algo concreto (pieza, máquina, cantidad, días). Si te piden que lo hagas, devolvé las operaciones.
+Reglas de planta (la app las controla, pero proponé respetándolas para no fallar): piezas terminadas en -R no se inyectan; piezas del mismo portamolde (pm) no pueden estar en máquina el mismo día; cada pieza solo en sus máquinas compatibles (maq) y con su pistón (pis); no se programa nada en maquinasFueraDeServicio en esas fechas; no se programa menos que el lote mínimo (lote) salvo pedido explícito; cada pieza nueva en una máquina suma su set-up; capacidad por día según capacidadHorasPorDia.
 Si puedeModificar es false, no devuelvas operaciones de cambio y explicá que no tiene permiso.
-Si falta un dato imprescindible (ej. cuántas piezas), preguntalo en "respuesta" sin operaciones.`;
-      async function pedirIA(texto, sel, perm) {
-        const ctx = contextoIA(sel, perm);
+Si falta un dato imprescindible (ej. cuántas piezas), preguntalo en "respuesta" sin operaciones.
+VERIFICACIÓN: la app prueba tus operaciones antes de aplicarlas. Si alguna no se puede (pistón, portamolde, máquina, capacidad, lote), te manda "RESULTADO DE TUS OPERACIONES" con el motivo de cada una: corregí el plan y devolvé TODAS las operaciones finales.`;
+      async function pedirIA(texto, sel, perm, extra) {
+        const ctx = contextoIA(sel, perm, texto);
         const cuerpo = {
           systemInstruction: { parts: [{ text: SISTEMA_IA }] },
           contents: historialIA.slice(-12).map(m => ({ role: m.role, parts: [{ text: m.text }] }))
-            .concat([{ role: 'user', parts: [{ text: 'PLAN Y DATOS (JSON):\n' + JSON.stringify(ctx) + '\n\nPEDIDO: ' + texto }] }]),
+            .concat([{ role: 'user', parts: [{ text: 'PLAN Y DATOS (JSON):\n' + JSON.stringify(ctx) + '\n\nPEDIDO: ' + texto }] }])
+            .concat((extra || []).map(m => ({ role: m.role, parts: [{ text: m.text }] }))),
           generationConfig: { temperature: 0.15, responseMimeType: 'application/json', maxOutputTokens: 4096 }
         };
         const txt = await inoferLLM(cuerpo);
@@ -835,10 +945,10 @@ Si falta un dato imprescindible (ej. cuántas piezas), preguntalo en "respuesta"
         if (!j || typeof j !== 'object') throw new Error('respuesta de IA ilegible');
         return j;
       }
-      function mostrarEscribiendo(on) {
+      function mostrarEscribiendo(on, txt) {
         const box = $('inoferGanttChatLog'); if (!box) return;
         let t = $('inoferGanttTyping');
-        if (on && !t) { box.insertAdjacentHTML('beforeend', '<div id="inoferGanttTyping" class="flex"><div class="rounded-xl bg-slate-800 px-3 py-1.5 text-xs text-slate-400">Pensando…</div></div>'); box.scrollTop = box.scrollHeight; }
+        if (on && !t) { box.insertAdjacentHTML('beforeend', '<div id="inoferGanttTyping" class="flex"><div class="rounded-xl bg-slate-800 px-3 py-1.5 text-xs text-slate-400">' + esc(txt || 'Pensando…') + '</div></div>'); box.scrollTop = box.scrollHeight; }
         if (!on && t) t.remove();
       }
       window.inoferGanttInterpretar = frase => interpretar(frase, getActiveGanttWeek() || { machines: {} });

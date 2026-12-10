@@ -452,7 +452,7 @@
         const p = $('inoferAvisosPanel'); if (p && !p.classList.contains('hidden')) abrirAvisos();
       }
       let tAvisos = null;
-      function programarAvisos() { clearTimeout(tAvisos); tAvisos = setTimeout(() => { try { avisosCache = calcularAvisos(); pintarBadge(); } catch (e) { console.error(e); } }, 400); }
+      function programarAvisos(ms) { clearTimeout(tAvisos); tAvisos = setTimeout(() => { try { avisosCache = calcularAvisos(); pintarBadge(); } catch (e) { console.error(e); } }, typeof ms === 'number' ? ms : 400); }
       setInterval(programarAvisos, 60000);
       function abrirAvisos() {
         let p = $('inoferAvisosPanel');
@@ -1468,7 +1468,9 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
         }
         if (typeof window.renderGanttView === 'function' && !window.renderGanttView.__planta) {
           const rg = window.renderGanttView;
-          const f = function () { const r = rg.apply(this, arguments); programarAvisos(); return r; };
+          // (09/12/2026) los avisos (que incluyen calcular el stock) se recalculan 2,5 s después del ÚLTIMO número tocado
+          // en el Gantt, no 0,4 s después de cada uno: mientras se carga una fila no traban
+          const f = function () { const r = rg.apply(this, arguments); programarAvisos(2500); return r; };
           f.__planta = true; window.renderGanttView = f;
         }
         ui();

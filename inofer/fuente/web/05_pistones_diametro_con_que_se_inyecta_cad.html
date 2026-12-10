@@ -84,7 +84,7 @@
           </select></td></tr>`;
       }).join('');
       const conPiston = (partsCatalog || []).filter(x => Number(x.pistonMm) > 0).length;
-      box.innerHTML = `
+      const html = `
         <summary class="cursor-pointer select-none font-extrabold text-sky-300">⚙️ Pistones por máquina <span class="ml-1 font-normal text-slate-400">— montado hoy: ${GANTT_MACHINES_CONFIG.filter(mc => inoferTienePistonVariable(mc.id)).map(mc => `${mc.short || mc.id} ${(inoferPistones.maquinas[mc.id] || {}).montado ? (inoferPistones.maquinas[mc.id].montado + ' mm') : '—'}`).join(' · ')}</span></summary>
         <div class="mt-3 space-y-2">
           <p class="text-[11px] text-slate-400">Para ahorrar SET-UP, el armado automático pone seguidas las piezas con el mismo diámetro de pistón (respetando primero las urgentes), prefiere la máquina que ya lo tiene montado y suma el tiempo de cambio (fila <b>CPIS</b>) solo cuando no se puede evitar. Solo la 200V, la 200N y la 180 cambian de pistón; la H50 y la Z30 tienen pistón único. El diámetro de cada pieza se carga en la Base de Datos de Piezas (${conPiston} pieza${conPiston === 1 ? '' : 's'} con pistón cargado).</p>
@@ -94,6 +94,9 @@
           <label class="inline-flex items-center gap-2 text-[11px] text-slate-300">Horas por cambio de pistón
             <input type="number" min="0" step="0.25" data-pis-horas="1" value="${Number(inoferPistones.horasCambio) || 2}" class="inofer-piston-cfg w-20 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white" /></label>
         </div>`;
+      // (09/12/2026) se dibuja en cada cambio del Gantt: solo se reescribe si cambió algo (si no, recalculaba toda la pantalla)
+      if (box.__inoferHtml === html) return;
+      box.__inoferHtml = html; box.innerHTML = html;
       box.open = abierto;
       try { inoferLockControls(); } catch (e) { }
     }
@@ -142,15 +145,17 @@
         inoferAvisoBox('inoferPisAvisoError', 'viewGantt', a.sinPiston.length ? `
           <div class="mb-1 text-sm font-extrabold text-rose-300">⛔ Pistón que la máquina no tiene</div>
           <ul class="list-disc space-y-0.5 pl-5 text-rose-100">${a.sinPiston.map(x => `<li>${inoferEsc(x.part)} necesita pistón de <b>${x.mm} mm</b> y la <b>${inoferEsc(x.mach)}</b> no lo tiene cargado</li>`).join('')}</ul>` : '');
-        const be = document.getElementById('inoferPisAvisoError'); if (be) be.className = 'rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs shadow';
+        const be = document.getElementById('inoferPisAvisoError'); if (be && be.className !== 'rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs shadow') be.className = 'rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs shadow';
         inoferAvisoBox('inoferPisAvisoCambio', 'viewGantt', a.cambios.length ? `
           <div class="mb-1 text-sm font-extrabold text-sky-300">⚙️ Cambios de pistón esta semana (${a.cambios.length})</div>
           <ul class="list-disc space-y-0.5 pl-5 text-sky-100">${a.cambios.map(c => `<li><b>${inoferEsc(c.mach)}</b> · ${INOFER_DIAS_CORTOS[c.dia] || ''}: de ${c.de} mm a <b>${c.a} mm</b> para la ${inoferEsc(c.part)}</li>`).join('')}</ul>
           <p class="mt-1 text-[11px] text-sky-200/70">Agrupá en cada máquina las piezas del mismo pistón para hacer menos cambios.</p>` : '');
-        const bc = document.getElementById('inoferPisAvisoCambio'); if (bc) bc.className = 'rounded-2xl border border-sky-500/40 bg-sky-500/10 p-3.5 text-xs shadow';
-        // el panel de pistones siempre arriba de todo
+        const bc = document.getElementById('inoferPisAvisoCambio'); if (bc && bc.className !== 'rounded-2xl border border-sky-500/40 bg-sky-500/10 p-3.5 text-xs shadow') bc.className = 'rounded-2xl border border-sky-500/40 bg-sky-500/10 p-3.5 text-xs shadow';
+        // el panel de pistones siempre arriba de todo... salvo que la vista limpia (parte 27) lo haya guardado en "Mostrar
+        // abajo del Gantt". (09/12/2026) Antes lo volvía a subir en CADA guardado y la parte 27 lo volvía a bajar: dos
+        // movimientos por número tocado, y cada uno obligaba a recalcular los estilos de toda la pantalla (~8.000 elementos).
         const panel = document.getElementById('inoferPanelPistones'), gv = document.getElementById('viewGantt');
-        if (panel && gv && gv.firstChild !== panel) gv.insertBefore(panel, gv.firstChild);
+        if (panel && gv && panel.parentElement === gv && gv.firstElementChild !== panel) gv.insertBefore(panel, gv.firstChild);
       } catch (e) { }
     }
 

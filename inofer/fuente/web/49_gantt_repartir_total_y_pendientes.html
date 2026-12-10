@@ -242,11 +242,16 @@
       });
 
       // ---------- 1b) botón ⚖️ en el total de cada pieza de la grilla ----------
+      let grillaVista = null;
       function botonesGrilla() {
-        if (!puedeEditar()) { document.querySelectorAll('.inofer-rep-btn').forEach(b => b.remove()); return; }
+        if (!puedeEditar()) { grillaVista = null; document.querySelectorAll('.inofer-rep-btn').forEach(b => b.remove()); return; }
         const W = typeof getActiveGanttWeek === 'function' ? getActiveGanttWeek() : null; if (!W) return;
-        document.querySelectorAll('#ganttGridContainer tr, #viewGantt tr').forEach(tr => {
-          const inp = tr.querySelector('.gantt-item-qty-input'); if (!inp || tr.querySelector('.inofer-rep-btn')) return;
+        // (09/12/2026) cada 2 s se llama esto: si la grilla no se volvió a dibujar desde la última vez, ya tiene sus botones
+        const wk = $('ganttWeeklyContainer'), marca = wk && wk.__inoferTarjetas;
+        if (marca && marca === grillaVista) return; grillaVista = marca || null;
+        // (09/12/2026) una celda por fila de pieza (día 0) en vez de revisar todas las filas de la pantalla
+        document.querySelectorAll('#ganttGridContainer .gantt-item-qty-input[data-day="0"], #viewGantt .gantt-item-qty-input[data-day="0"]').forEach(inp => {
+          const tr = inp.closest('tr'); if (!tr || tr.querySelector('.inofer-rep-btn')) return;
           const m = inp.getAttribute('data-mach'), idx = Number(inp.getAttribute('data-item-idx'));
           const it = (((W.machines || {})[m] || {}).items || [])[idx]; if (!it || it.isSharedCompanion) return;
           const td = tr.children[2]; if (!td) return;

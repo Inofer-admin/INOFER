@@ -3699,7 +3699,7 @@ ${lines}${trendNote}`;
         selectedGanttMachineFilter === 'ALL' || m.id === selectedGanttMachineFilter
       );
 
-      const html = filteredMachines.map(mach => {
+      const tarjetas = filteredMachines.map(mach => {
         const mData = week.machines[mach.id] || { aux: {}, items: [] };
 
         // Daily sums
@@ -3946,10 +3946,41 @@ ${lines}${trendNote}`;
             </div>
           </div>
         `;
-      }).join('');
+      });
 
-      container.innerHTML = html;
+      // (09/12/2026) velocidad: antes se reemplazaba la grilla ENTERA (5 máquinas, ~1.100 celdas) en cada número tocado,
+      // y el navegador volvía a calcular estilos y acomodo de todo. Ahora se compara el HTML de cada máquina con el de la
+      // vez anterior y solo se reemplaza la tarjeta que cambió. Se arma todo de nuevo si cambió la semana (o su objeto,
+      // p. ej. llegó de la nube), las máquinas filtradas o los colores: así los botones nunca quedan con datos viejos.
+      const firmaGrilla = filteredMachines.map(m => m.id).join(',') + '|' + ganttThemeMode;
+      const previas = container.__inoferTarjetas;
+      const cards = [...container.children];
+      let raices;
+      if (previas && container.__inoferSemana === week && container.__inoferFirma === firmaGrilla && cards.length === tarjetas.length && previas.length === tarjetas.length) {
+        raices = [];
+        tarjetas.forEach((h, i) => {
+          if (h === previas[i]) {
+            // misma tarjeta: si quedó un número escrito sin guardar (p. ej. letras), vuelve a mostrar el valor guardado
+            cards[i].querySelectorAll('input').forEach(inp => { if (inp !== document.activeElement && inp.value !== inp.defaultValue) inp.value = inp.defaultValue; });
+            return;
+          }
+          // se cambia el CONTENIDO de la tarjeta y no la tarjeta: cambiar un hijo directo de la grilla (space-y-6) obliga
+          // al navegador a recalcular los estilos de las 5 máquinas
+          const tmp = document.createElement('div'); tmp.innerHTML = h;
+          const nueva = tmp.firstElementChild, vieja = cards[i];
+          if (vieja.className !== nueva.className) vieja.className = nueva.className;
+          vieja.replaceChildren(...nueva.childNodes); raices.push(vieja);
+        });
+      } else {
+        container.innerHTML = tarjetas.join('');
+        raices = [container];
+      }
+      container.__inoferTarjetas = tarjetas; container.__inoferSemana = week; container.__inoferFirma = firmaGrilla;
+      raices.forEach(raiz => ligarGrillaGantt(raiz, week));
+    }
 
+    // Botones y celdas de la grilla semanal (solo en la parte que se acaba de dibujar)
+    function ligarGrillaGantt(container, week) {
       // Attach event listeners for Aux inputs
       container.querySelectorAll('.gantt-aux-input').forEach(inp => {
         inp.addEventListener('change', (e) => {

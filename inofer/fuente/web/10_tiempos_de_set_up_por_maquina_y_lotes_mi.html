@@ -63,7 +63,15 @@
       window.inoferSetupCfg = () => cfg;
       // ---------- máquinas fuera de servicio (mantenimiento / rotura) ----------
       const isoMas = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-      window.inoferFechaDia = (week, d) => { if (!week || !week.startDate) return ''; const b = new Date(week.startDate + 'T00:00:00'); return isNaN(b) ? '' : isoMas(week.startDate, d - b.getDay()); };
+      // (09/12/2026) velocidad: la fecha de cada día de una semana se pide miles de veces (revisión de órdenes, avisos);
+      // siempre da lo mismo para la misma fecha de inicio y día, así que se recuerda (antes creaba 2 fechas por llamada).
+      const fechaDiaMemo = new Map();
+      window.inoferFechaDia = (week, d) => {
+        if (!week || !week.startDate) return '';
+        const k = week.startDate + '|' + d; let r = fechaDiaMemo.get(k);
+        if (r === undefined) { const b = new Date(week.startDate + 'T00:00:00'); r = isNaN(b) ? '' : isoMas(week.startDate, d - b.getDay()); if (fechaDiaMemo.size > 5000) fechaDiaMemo.clear(); fechaDiaMemo.set(k, r); }
+        return r;
+      };
       window.inoferMaquinaEstado = m => { const c = cfg.maquinas[m] || {}; return { activa: c.activa !== false, motivo: c.motivo || '', desde: c.desde || '', hasta: c.hasta || '' }; };
       window.inoferMaquinaDisponible = (m, iso) => {
         const c = cfg.maquinas[m] || {};

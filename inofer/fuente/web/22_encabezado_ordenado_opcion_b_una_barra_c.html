@@ -203,10 +203,13 @@
         const pill = $('inoferOfflinePill'); if (pill && nbv && pill.parentElement !== nbv) nbv.appendChild(pill);
         const orden = [$('syncNowBtn'), $('inoferAvisosBtn'), $('inoferMsgBtn') && $('inoferMsgBtn').parentElement, $('presBtn'), $('toggleFullscreenBtn'), $('inoferUserChip') && $('inoferUserChip').parentElement].filter(Boolean);
         [$('inoferAvisosBtn'), $('inoferUserChip') && $('inoferUserChip').parentElement].forEach(e => { if (e) e.classList.add('nb-keep'); });
-        const actual = [...right.children];
+        // (09/12/2026) se compara con los ÚLTIMOS hijos (que es como quedan después de acomodarlos): antes, si en la barra
+        // había algo más, los volvía a mover cada 0,8 s en todas las pantallas y el navegador recalculaba estilos sin parar
+        const actual = [...right.children].slice(-orden.length);
         if (orden.length !== actual.length || orden.some((e, i) => actual[i] !== e)) orden.forEach(e => right.appendChild(e));
         const sync = $('syncNowBtn'), stx = $('syncStatusText');
-        if (sync && stx && sync.title !== stx.textContent) sync.title = 'Estado: ' + stx.textContent + ' (tocá para sincronizar)';
+        const tit = stx ? 'Estado: ' + stx.textContent + ' (tocá para sincronizar)' : '';
+        if (sync && stx && sync.title !== tit) sync.title = tit;
       }
       function tick() { try { if (montar()) { juntar(); pintar(); } } catch (e) { console.error(e); } }
       function iniciar() {

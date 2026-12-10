@@ -4,9 +4,19 @@
     // (ej. 34111-PB y 34548-PB) no pueden estar en máquina al mismo tiempo.
     // =====================================================================
     function inoferPmNorm(v) { return String(v || '').trim().toUpperCase(); }
+    // (09/12/2026) velocidad: antes recorría toda la base (1.500+ piezas) en cada consulta, y al tocar una celda del
+    // Gantt se consulta cientos de veces. Ahora arma un índice una vez por tarea (se descarta enseguida, así nunca queda
+    // viejo si se edita la base) y busca ahí. Mismo resultado: la PRIMERA pieza con ese código.
+    let inoferCatIdx = null;
     function inoferCatDe(part) {
       const p = String(part || '').trim().toLowerCase();
-      return (partsCatalog || []).find(x => String(x.part || '').toLowerCase() === p) || null;
+      const cat = partsCatalog || [];
+      if (!inoferCatIdx || inoferCatIdx.cat !== cat || inoferCatIdx.n !== cat.length) {
+        const m = new Map();
+        for (let i = 0; i < cat.length; i++) { const k = String((cat[i] && cat[i].part) || '').toLowerCase(); if (!m.has(k)) m.set(k, cat[i]); }
+        inoferCatIdx = { cat, m, n: cat.length }; queueMicrotask(() => { inoferCatIdx = null; });
+      }
+      return inoferCatIdx.m.get(p) || null;
     }
     function inoferPortamoldeDe(part) { const c = inoferCatDe(part); return c ? inoferPmNorm(c.portamolde) : ''; }
     function inoferPortamoldeHermanas(item) {
@@ -73,7 +83,8 @@
         box.className = 'rounded-2xl border border-orange-500/50 bg-orange-500/10 p-3.5 text-xs text-orange-100 shadow';
         cont.insertBefore(box, cont.firstChild);
       }
-      box.innerHTML = html;
+      // (09/12/2026) solo si cambió: reescribirlo igual en cada guardado hacía recalcular los estilos de toda la pantalla del Gantt
+      if (box.__inoferHtml !== html) { box.__inoferHtml = html; box.innerHTML = html; }
     }
 
     function inoferRevisarPortamoldes() {

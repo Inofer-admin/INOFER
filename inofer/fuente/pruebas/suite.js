@@ -2040,6 +2040,79 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(r.visitas.join(',') === 'SEM-ORD2,SEM-ORD3,SEM-ORD2', '◀ ▶ no siguen la fecha: ' + r.visitas);
       ok(r.q2 === 500 && r.q3 === 700, 'el análisis guardado se contaminó o no se actualizó al cambiar la planilla: ' + JSON.stringify(r));
     });
+    await prueba('Gantt: tocar un número redibuja solo esa máquina, sin mover paneles ni perder datos (09/12/2026)', async () => {
+      const r = await A.evaluate(async () => {
+        const w = ms => new Promise(res => setTimeout(res, ms));
+        const guard = JSON.parse(JSON.stringify(ganttWeeksData)), activa = activeGanttWeekCode;
+        const it = k => ({ part: partsCatalog[k].part, desc: 'x', mat: 'alsi', stdRate: 60, dailyQty: [0, 100, 100, 0, 0, 0, 0], totalQty: 200 });
+        const nueva = () => ({ code: 'SEM-RAP', name: 'Rápida', startDate: '2027-05-02', machines: { '200V': { items: [it(0)], aux: {} }, '200N': { items: [it(1)], aux: {} }, '180': { items: [], aux: {} } } });
+        ganttWeeksData['SEM-RAP'] = nueva(); switchTab('gantt'); activeGanttWeekCode = 'SEM-RAP'; renderGanttView(); await w(400);
+        const cont = document.getElementById('ganttWeeklyContainer');
+        const antes = [...cont.children].map(c => c.querySelector('input'));
+        // mover paneles de lugar en cada guardado obligaba a recalcular toda la pantalla
+        let movidos = 0; const ob = new MutationObserver(ms => ms.forEach(m => { movidos += m.addedNodes.length; }));
+        ob.observe(document.getElementById('viewGantt'), { childList: true });
+        const inp = document.querySelector('.gantt-item-qty-input[data-mach="200V"][data-item-idx="0"][data-day="1"]');
+        inp.value = '250'; inp.dispatchEvent(new Event('change', { bubbles: true })); await w(500);
+        ob.disconnect();
+        const despues = [...cont.children].map(c => c.querySelector('input'));
+        const r = { q200V: ganttWeeksData['SEM-RAP'].machines['200V'].items[0].dailyQty[1], tot: ganttWeeksData['SEM-RAP'].machines['200V'].items[0].totalQty,
+          igualOtra: antes[1] === despues[1], nuevaEditada: antes[0] !== despues[0], movidos,
+          texto: cont.children[0].textContent.includes('350 u.') };
+        // la máquina que no se redibujó sigue guardando bien
+        const i2 = document.querySelector('.gantt-item-qty-input[data-mach="200N"][data-item-idx="0"][data-day="2"]');
+        i2.value = '40'; i2.dispatchEvent(new Event('change', { bubbles: true })); await w(300);
+        r.q200N = ganttWeeksData['SEM-RAP'].machines['200N'].items[0].dailyQty[2];
+        // si la semana llega nueva (de la nube) se arma todo de nuevo y lo tocado va a la semana nueva
+        ganttWeeksData['SEM-RAP'] = nueva(); renderGanttView(); await w(300);
+        const i3 = document.querySelector('.gantt-item-qty-input[data-mach="200N"][data-item-idx="0"][data-day="3"]');
+        i3.value = '70'; i3.dispatchEvent(new Event('change', { bubbles: true })); await w(300);
+        r.q200Nnueva = ganttWeeksData['SEM-RAP'].machines['200N'].items[0].dailyQty[3];
+        Object.keys(ganttWeeksData).forEach(k => { if (!guard[k]) delete ganttWeeksData[k]; }); activeGanttWeekCode = activa; renderGanttView(); saveGanttWeeks();
+        return r;
+      });
+      ok(r.q200V === 250 && r.tot === 350, 'no guardó el número tocado: ' + JSON.stringify(r));
+      ok(r.igualOtra && r.nuevaEditada, 'no redibujó solo la máquina tocada: ' + JSON.stringify(r));
+      ok(r.texto, 'la tarjeta tocada no muestra el total nuevo');
+      ok(r.movidos === 0, 'se movieron paneles del Gantt al guardar: ' + r.movidos);
+      ok(r.q200N === 40 && r.q200Nnueva === 70, 'una máquina sin redibujar o una semana nueva no guardan: ' + JSON.stringify(r));
+    });
+    await prueba('Asistente del Gantt: revisa lo que falló y lo corrige; contexto con pendientes, órdenes, pistones y base recortada (10/12/2026)', async () => {
+      const r = await A.evaluate(async () => {
+        const w = ms => new Promise(res => setTimeout(res, ms));
+        const guardW = JSON.parse(JSON.stringify(ganttWeeksData)), activa = activeGanttWeekCode, nCat = partsCatalog.length;
+        const llm0 = window.inoferLLM, disp0 = window.inoferIaDisponible;
+        const base = partsCatalog.find(c => (c.machines || []).length) || partsCatalog[0];
+        for (let i = 0; i < 400; i++) partsCatalog.push(Object.assign({}, base, { id: 'ia' + i, part: 'IAX-' + (9000 + i), desc: 'Relleno ' + i }));
+        const maq = (base.machines || [])[0] || '200V';
+        ganttWeeksData['SEM-IAV'] = { code: 'SEM-IAV', name: 'IA', startDate: '2027-06-06', machines: {} };
+        activeGanttWeekCode = 'SEM-IAV'; renderGanttView(); await w(200);
+        const llamadas = [];
+        window.inoferIaDisponible = () => true;
+        window.inoferLLM = async cuerpo => {
+          llamadas.push(cuerpo);
+          if (llamadas.length === 1) return JSON.stringify({ respuesta: 'Hecho.', ops: [{ op: 'remove', part: 'NO-EXISTE-77', mach: maq }] });
+          return JSON.stringify({ respuesta: 'Esa no estaba; programé la ' + base.part + '.', ops: [{ op: 'set', part: base.part, mach: maq, day: 2, qty: 120 }] });
+        };
+        let html = '';
+        try { html = await inoferGanttEjecutar('sacá la NO-EXISTE-77 y poné 120 de la ' + base.part + ' el martes en la ' + maq); }
+        finally { window.inoferLLM = llm0; window.inoferIaDisponible = disp0; }
+        const md = (ganttWeeksData['SEM-IAV'].machines || {})[maq] || { items: [] };
+        const it = (md.items || []).find(x => x.part === base.part);
+        const segunda = llamadas[1] ? JSON.stringify(llamadas[1].contents.slice(-1)) : '';
+        const ctx = JSON.parse(llamadas[0].contents.slice(-1)[0].parts[0].text.split('\n')[1]);
+        const res = { llamadas: llamadas.length, informe: /RESULTADO DE TUS OPERACIONES/.test(segunda) && /NO SE PUDO/.test(segunda), q: it ? it.dailyQty[2] : null, html,
+          claves: ['pendientes', 'ordenesAbiertas', 'pistones'].every(k => k in ctx), parcial: !!ctx.catalogoParcial, nCatIA: ctx.catalogo.length, totCat: partsCatalog.length,
+          conLaPieza: ctx.catalogo.some(c => c.p === base.part), sistema: /VERIFICACI/.test(llamadas[0].systemInstruction.parts[0].text) };
+        partsCatalog.splice(nCat); Object.keys(ganttWeeksData).forEach(k => { if (!guardW[k]) delete ganttWeeksData[k]; }); activeGanttWeekCode = activa; renderGanttView(); saveGanttWeeks();
+        return res;
+      });
+      ok(r.llamadas === 2 && r.informe, 'no le devolvió a la IA lo que falló: ' + JSON.stringify(r));
+      ok(r.q === 120, 'no aplicó la corrección: ' + JSON.stringify(r));
+      ok(!/NO-EXISTE-77/.test(r.html) || /estaba/.test(r.html), 'mostró el error ya corregido: ' + r.html);
+      ok(r.claves && r.sistema, 'faltan datos nuevos en el contexto: ' + JSON.stringify(r));
+      ok(r.parcial && r.nCatIA < r.totCat && r.conLaPieza, 'la base no se recortó bien: ' + JSON.stringify(r));
+    });
     await prueba('Sin errores en la consola', async () => { ok(!A._errs.length && !(B && B._errs.length), 'errores: ' + A._errs.concat(B ? B._errs : []).slice(0, 3).join(' | ')); });
   } finally {
     await b.close(); w.close(); srv.kill();
