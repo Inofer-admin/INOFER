@@ -1116,6 +1116,9 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
         const hor = { dia: cfg.dia != null && cfg.dia !== '' ? Number(cfg.dia) : 1, hora: cfg.hora != null && cfg.hora !== '' ? Number(cfg.hora) : 7 };
         const TIPOS_INF = [['prod', '📊 Producción'], ['mant', '🔧 Mantenimiento'], ['ord', '📋 Órdenes']];
         let tipoInf = 'prod';
+        // (10/12/2026) 💡 acciones de mejora: se eligen acá (se recuerda en este equipo); el mail automático NO las lleva salvo que se tilde en ⚙️
+        let verIdeas = true; try { verIdeas = localStorage.getItem('inofer_informe_ideas_v1') !== '0'; } catch (e) { }
+        const pintarIdeasBtn = () => { const b = document.getElementById('infIdeasBtn'); if (!b) return; b.classList.toggle('hidden', tipoInf !== 'prod'); b.textContent = '💡 Acciones de mejora: ' + (verIdeas ? 'SÍ' : 'NO'); b.classList.toggle('bg-amber-500/20', verIdeas); };
         const tipoCfg = t => t === 'prod' ? { emails: cfg.emails || [], activo: cfg.activo !== false, dia: hor.dia, hora: hor.hora } : Object.assign({ emails: [], activo: true, dia: hor.dia, hora: hor.hora, igual: true }, (cfg.tipos || {})[t] || {});
         const selDia = (id, v) => `<select id="${id}" class="inofer-planta-form ${INP} mt-1 block w-full">${DIAS_INF.map((d, i) => `<option value="${i}" ${Number(v) === i ? 'selected' : ''}>${d}</option>`).join('')}</select>`;
         const selHora = (id, v) => `<select id="${id}" class="inofer-planta-form ${INP} mt-1 block w-full">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${Number(v) === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select>`;
@@ -1129,6 +1132,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
         const w = modal('📄 Informe semanal', `
           <div class="flex flex-wrap gap-2" id="infTipos">${TIPOS_INF.map(([t, n]) => `<button type="button" data-inftipo="${t}" class="${BTN} ${t === 'prod' ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100' : 'border-slate-600 text-slate-300'}">${n}</button>`).join('')}</div>
           <div class="flex flex-wrap items-center gap-2"><select id="infSem" class="${INP}">${ops.map(([l, t]) => `<option value="${l}" ${l === sem ? 'selected' : ''}>${t}</option>`).join('')}</select>
+            <button type="button" id="infIdeasBtn" class="${BTN} border-amber-500/50 text-amber-200" title="Mostrar u ocultar las acciones de mejora (solo informe de producción). Lo que ves es lo que se manda con 📤 Enviar ahora.">💡 Acciones de mejora: …</button>
             <button type="button" id="infPrint" class="${BTN} border-emerald-500/50 bg-emerald-500/15 text-emerald-200">🖨️ Imprimir / PDF</button>
             <button type="button" id="infWa" class="${BTN} border-green-500/50 bg-green-500/15 text-green-200">📲 WhatsApp</button>
             <button type="button" id="infCopy" class="${BTN} border-slate-600 text-slate-200">📋 Copiar resumen</button>
@@ -1137,6 +1141,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
             <div class="font-black text-cyan-300">Envío automático por mail</div>
             <div class="text-[11px] text-slate-400">Son tres informes separados: cada uno con su lista de mails, su día y su hora. Mandan lo de la semana anterior (lunes a domingo). Con <b>📤 Enviar ahora</b> mandás el que estás viendo arriba.</div>
             <div class="grid gap-2 md:grid-cols-3">${tarjeta('prod', '📊 Producción', 'border-cyan-700')}${tarjeta('mant', '🔧 Mantenimiento', 'border-orange-700')}${tarjeta('ord', '📋 Órdenes de producción', 'border-blue-700')}</div>
+            <label class="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2"><input type="checkbox" id="infIdeas" class="mt-0.5" ${cfg.ideasMail === true ? 'checked' : ''}><span>Mandar las <b>💡 Acciones de mejora</b> también en el envío <b>automático</b> del informe de producción. <span class="text-amber-200">Dejalo apagado mientras se prueba:</span> las ves acá con el botón 💡 y, si querés, las mandás con 📤 Enviar ahora.</span></label>
             <label class="block">Enviar desde (opcional)<input id="infAlias" class="inofer-planta-form ${INP} mt-1 w-full" value="${esc(cfg.alias || '')}" placeholder="inofer.informes@gmail.com"></label>
             <div class="text-[11px] text-slate-400">El mail siempre llega con el nombre <b>INOFER</b>. Si dejás esto vacío, la dirección que se ve es la de la cuenta de Google dueña de la planilla. Para que no aparezca tu mail, cargá acá una cuenta aparte agregada en Gmail como <b>"Enviar como"</b> (te explico los pasos en el chat).</div>
             <button type="button" id="infMailSave" class="${BTN} border-cyan-400 bg-cyan-500 text-slate-950">Guardar</button>
@@ -1150,7 +1155,8 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
         const cargar = async l => {
           const fr = w.querySelector('#infFrame');
           fr.srcdoc = '<p style="font-family:Arial;padding:20px;color:#475569">Armando el informe…</p>';
-          try { actual = await api({ action: 'informeSemanal', semana: l, tipo: tipoInf }); fr.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:16px;background:#fff}@media print{body{margin:0}}</style></head><body>' + actual.html + '</body></html>'; try { localStorage.setItem('tablero_inyectoras_informe_visto_v1', l); } catch (e) { } programarAvisos(); }
+          pintarIdeasBtn();
+          try { actual = await api({ action: 'informeSemanal', semana: l, tipo: tipoInf, ideas: tipoInf === 'prod' && verIdeas }); fr.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:16px;background:#fff}@media print{body{margin:0}}</style></head><body>' + actual.html + '</body></html>'; try { localStorage.setItem('tablero_inyectoras_informe_visto_v1', l); } catch (e) { } programarAvisos(); }
           catch (e) { fr.srcdoc = '<p style="font-family:Arial;padding:20px;color:#b91c1c">No se pudo armar el informe: ' + esc(e.message) + '</p>'; }
         };
         w.addEventListener('change', e => { if (e.target.id === 'infSem') cargar(e.target.value); });
@@ -1161,14 +1167,15 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
           if (id === 'infPrint') { try { const f = w.querySelector('#infFrame'); f.contentWindow.focus(); f.contentWindow.print(); } catch (er) { toast('No se pudo imprimir'); } }
           if (id === 'infWa' && actual) window.open('https://wa.me/?text=' + encodeURIComponent(actual.texto), '_blank');
           if (id === 'infCopy' && actual) { try { await navigator.clipboard.writeText(actual.texto); toast('Resumen copiado'); } catch (er) { toast('No se pudo copiar'); } }
+          if (id === 'infIdeasBtn') { verIdeas = !verIdeas; try { localStorage.setItem('inofer_informe_ideas_v1', verIdeas ? '1' : '0'); } catch (er) { } cargar(w.querySelector('#infSem').value); return; }
           if (id === 'infEnviar') {
             const c = D('informes'); const ct = tipoInf === 'prod' ? c : ((c.tipos || {})[tipoInf] || {}); const emails = (ct.emails || []).filter(x => /@/.test(x));
             const nomT = (TIPOS_INF.find(x => x[0] === tipoInf) || [])[1] || '';
             if (!emails.length) { toast(`Primero cargá a qué mails se manda el informe ${nomT} (⚙️ Envío automático)`); w.querySelector('#infMailBox').classList.remove('hidden'); const i = w.querySelector('#infEmails' + (tipoInf === 'prod' ? '' : '_' + tipoInf)); if (i) i.focus(); return; }
             const l = w.querySelector('#infSem').value;
-            if (!confirm(`¿Enviar ahora el informe ${nomT} de la semana del ${fFecha(l)} al ${fFecha(masDias(l, 6))}?\n\nVa a: ${emails.join(', ')}`)) return;
+            if (!confirm(`¿Enviar ahora el informe ${nomT} de la semana del ${fFecha(l)} al ${fFecha(masDias(l, 6))}${tipoInf === 'prod' ? (verIdeas ? ' CON las acciones de mejora' : ' SIN las acciones de mejora') : ''}?\n\nVa a: ${emails.join(', ')}`)) return;
             const b = w.querySelector('#infEnviar'); b.disabled = true; const t0 = b.textContent; b.textContent = '⏳ Enviando…';
-            try { const r = await api({ action: 'informeEnviarAhora', semana: l, tipo: tipoInf }); toast('✓ ' + (r.mensaje || 'Informe enviado')); }
+            try { const r = await api({ action: 'informeEnviarAhora', semana: l, tipo: tipoInf, ideas: tipoInf === 'prod' && verIdeas }); toast('✓ ' + (r.mensaje || 'Informe enviado')); }
             catch (er) { toast('⚠️ ' + er.message); }
             finally { b.disabled = false; b.textContent = t0; }
           }
@@ -1207,6 +1214,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
             if (alias && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(alias)) { toast('El mail de "Enviar desde" no es válido'); return; }
             const c = D('informes'); c.emails = emails; c.activo = w.querySelector('#infActivo').checked;
             c.dia = Number(w.querySelector('#infDia').value); c.hora = Number(w.querySelector('#infHora').value); c.alias = alias;
+            const chkIdeas = w.querySelector('#infIdeas'); if (chkIdeas) c.ideasMail = chkIdeas.checked;
             c.tipos = c.tipos || {};
             ['mant', 'ord'].forEach(t => { const q = k => w.querySelector('#' + k + '_' + t); if (!q('infEmails')) return;
               c.tipos[t] = { emails: q('infEmails').value.split(/[,;\s]+/).map(x => x.trim()).filter(x => /@/.test(x)), activo: q('infActivo').checked, igual: q('infIgual').checked, dia: Number(q('infDia').value), hora: Number(q('infHora').value) }; });

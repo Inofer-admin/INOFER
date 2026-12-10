@@ -1562,6 +1562,8 @@ function datosSemana_(mods, registros, lunes) {
   const R = { lunes: lunes, domingo: dom, ok: 0, scrap: 0, baja: 0, disp: 0, cat: {}, codigos: {}, maq: {}, piezas: {}, turnos: 0, facturado: 0, sinPrecio: 0, kg: {} };
   CATS_SRV.forEach(function (c) { R.cat[c[0]] = 0; });
   MAQ_SRV.forEach(function (m) { R.maq[m[0]] = { ok: 0, scrap: 0, disp: 0, paradas: 0, correctivo: 0 }; });
+  R.catMaq = {}; R.uph = {}; R.progMaq = {}; // (10/12/2026) para las ideas de mejora: horas por máquina y causa, u/h por pieza
+  const sumCat_ = function (m, cat, h) { if (!h) return; const x = R.catMaq[m] = R.catMaq[m] || {}; x[cat] = (x[cat] || 0) + h; };
   (mods.orders || []).forEach(function (o) {
     if (DEMO_ORD_SRV[o.id]) return;
     const m = maqId_(o.machine); const c = catalogo[String(o.part || '').toLowerCase()] || {};
@@ -1573,7 +1575,8 @@ function datosSemana_(mods, registros, lunes) {
       R.maq[m].ok += ok; R.maq[m].scrap += sc; R.maq[m].disp += h;
       const pz = R.piezas[o.part] = R.piezas[o.part] || { ok: 0, scrap: 0, baja: 0, kg: 0, mat: '', maq: m };
       pz.ok += ok; pz.scrap += sc; pz.baja += bj;
-      const uph = num_(o.unitsPerHour || c.unitsPerHour);
+      const uph = num_(o.unitsPerHour || c.unitsPerHour || c.stdRate);
+      if (uph && !R.uph[o.part]) R.uph[o.part] = uph;
       if (uph) R.maq[m].std = (R.maq[m].std || 0) + (ok + sc) / uph;
       const precio = num_(c.precio || o.precio);
       if (precio) R.facturado += ok * precio; else if (ok) R.sinPrecio += ok;
@@ -1583,7 +1586,7 @@ function datosSemana_(mods, registros, lunes) {
       const ps = (l.paradas && l.paradas.length) ? l.paradas : (l.stopCode ? [{ codigo: l.stopCode, min: l.stopMinutes }] : []);
       ps.forEach(function (p) {
         const cod = parseInt(String(p.codigo || ''), 10), hh = num_(p.min) / 60, cat = COD_CAT_SRV[cod] || 'otros';
-        R.cat[cat] += hh; R.maq[m].paradas += hh; if (cat === 'mant_correctivo') R.maq[m].correctivo += hh;
+        R.cat[cat] += hh; R.maq[m].paradas += hh; if (cat === 'mant_correctivo') R.maq[m].correctivo += hh; sumCat_(m, cat, hh);
         const k = String(p.codigo || 'Sin código'); R.codigos[k] = (R.codigos[k] || 0) + hh;
       });
     });
@@ -1593,7 +1596,7 @@ function datosSemana_(mods, registros, lunes) {
     const m = maqId_(r.machine);
     if (!R.maq[m]) R.maq[m] = { ok: 0, scrap: 0, disp: 0, paradas: 0, correctivo: 0 };
     R.disp += num_(r.available); R.maq[m].disp += num_(r.available); R.turnos++;
-    CATS_SRV.forEach(function (c) { const h = num_(r[c[0]]); R.cat[c[0]] += h; R.maq[m].paradas += h; if (c[0] === 'mant_correctivo') R.maq[m].correctivo += h; });
+    CATS_SRV.forEach(function (c) { const h = num_(r[c[0]]); R.cat[c[0]] += h; R.maq[m].paradas += h; if (c[0] === 'mant_correctivo') R.maq[m].correctivo += h; sumCat_(m, c[0], h); });
     (r.paradas || []).forEach(function (p) { const k = String(p.codigo || 'Sin código'); R.codigos[k] = (R.codigos[k] || 0) + num_(p.min) / 60; });
   });
   R.paradas = CATS_SRV.reduce(function (s, c) { return s + R.cat[c[0]]; }, 0);
@@ -1611,6 +1614,8 @@ function datosSemana_(mods, registros, lunes) {
           const f = sumarDias_(w.startDate, d - dow); if (!enSem(f) || !num_(q)) return;
           R.programado += num_(q); R.progPiezas[it.part] = (R.progPiezas[it.part] || 0) + num_(q);
           const c = catalogo[String(it.part || '').toLowerCase()] || {}; R.facturaProg += num_(q) * num_(c.precio);
+          if (!R.progMaq[it.part]) R.progMaq[it.part] = maqId_(m);
+          if (!R.uph[it.part] && num_(it.stdRate || c.unitsPerHour || c.stdRate)) R.uph[it.part] = num_(it.stdRate || c.unitsPerHour || c.stdRate);
         });
       });
     });
@@ -1666,6 +1671,174 @@ function hInf_() {
   return { e: e, n0: n0, n1: n1, fd: fd, rango: rango, semIso: semIso, barra: barra, titulo: titulo, tile: tile, marco: marco };
 }
 // ---------- PRODUCCIÓN ----------
+// ===================== Ideas de mejora del informe de producción (10/12/2026) =====================
+// Objetivas: cada idea sale de una regla fija con su criterio a la vista, se mide contra el promedio de las 4 semanas
+// anteriores, se ordena por horas perdidas (Pareto) y trae acción, área, indicador y meta. Sin IA: mismo dato → misma idea.
+// El seguimiento recalcula las ideas de la semana anterior con sus datos y mira cómo quedó el mismo indicador esta semana.
+const IDEAS_CRIT = { parMinH: 4, parSobreProm: 1.3, parSobreH: 1, parPctDisp: 0.15, parPctDispSinHist: 0.10,
+  scrMinVol: 300, scrSobreMeta: 1.5, scrMinPp: 1, scrSobreHist: 1.5, scrMinPpHist: 2, scrSinRef: 8,
+  planMin: 1000, planCumpl: 85, prevDias: 7, detDias: 3, datoMinH: 5, datoPct: 0.25, maxIdeas: 3 };
+const IDEAS_ACCION = {
+  setup_molde: { area: 'Producción / Matricería', accion: 'Aplicar SMED al cambio de molde: relevar un cambio completo, separar tareas internas de externas y preparar molde, herramientas y precalentado antes de detener la máquina.' },
+  puesta_punto: { area: 'Producción / Calidad', accion: 'Estandarizar la puesta a punto: fijar la hoja de parámetros de arranque por pieza y analizar con 5 porqués las puestas a punto más largas de la semana.' },
+  mant_correctivo: { area: 'Mantenimiento', accion: 'Análisis de falla (5 porqués) de las intervenciones correctivas y evaluar qué tarea debe pasar al plan preventivo de la máquina.' },
+  mant_preventivo: { area: 'Mantenimiento', accion: 'Revisar la duración estándar de los preventivos y programarlos en ventanas de baja carga del Gantt.' },
+  falta_material: { area: 'Abastecimiento', accion: 'Revisar el abastecimiento por turno: material preparado antes del inicio del turno y punto de pedido de la aleación según el consumo programado.' },
+  falta_operario: { area: 'Producción / RR.HH.', accion: 'Revisar la cobertura de turnos y la polivalencia (matriz de habilidades) para la máquina afectada.' }
+};
+function promedioHist_(hist, f) {
+  const v = (hist || []).filter(function (H) { return H && (H.turnos > 0); }).map(f).filter(function (x) { return x != null && isFinite(x); });
+  return v.length >= 2 ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null;
+}
+function catNombre_(k) { const c = CATS_SRV.filter(function (x) { return x[0] === k; })[0]; return c ? c[1] : k; }
+function uphDe_(R, pieza, m) {
+  if (num_(R.uph[pieza])) return { v: num_(R.uph[pieza]), est: false };
+  const x = R.maq[m]; const run = x ? x.disp - x.paradas : 0;
+  return run > 0 && x.ok + x.scrap > 0 ? { v: (x.ok + x.scrap) / run, est: true } : null;
+}
+function ideasMejora_(R, hist, metaScrap, extra) {
+  const C = IDEAS_CRIT, out = [], H = hInf_(), n0 = H.n0, n1 = H.n1;
+  if (!R || !R.turnos) return { ideas: [], dato: null, sinDatos: true };
+  // calidad del dato: si mucho tiempo está cargado como "parada de máquina" u "otros", el análisis por causa no es confiable
+  const gen = num_(R.cat.parada_maquina) + num_(R.cat.otros);
+  const dato = R.paradas >= C.datoMinH && gen / R.paradas >= C.datoPct ? { id: 'D', area: 'Producción (supervisores de turno)', horas: gen, pct: gen / R.paradas * 100,
+    titulo: 'Paradas sin causa específica', dato: n1(gen) + ' h de ' + n1(R.paradas) + ' h (' + n0(gen / R.paradas * 100) + '%) están cargadas como "Parada de máquina" u "Otros".',
+    accion: 'Cargar el código de parada específico en cada turno; sin eso no se puede atribuir el tiempo perdido a una causa.', indicador: '% de paradas sin causa específica', actual: gen / R.paradas * 100, meta: 10, mejor: 'menor', unidad: '%' } : null;
+  // 1) paradas por máquina y causa (Pareto)
+  Object.keys(R.catMaq || {}).forEach(function (m) {
+    const disp = num_((R.maq[m] || {}).disp);
+    Object.keys(R.catMaq[m]).forEach(function (cat) {
+      if (!IDEAS_ACCION[cat]) return;
+      const h = num_(R.catMaq[m][cat]); if (h < C.parMinH) return;
+      const b = promedioHist_(hist, function (W) { return num_((W.catMaq && W.catMaq[m] || {})[cat]); });
+      const pct = disp ? h / disp : 0;
+      const pico = b != null && h >= b * C.parSobreProm + C.parSobreH;
+      const cronico = b != null ? pct >= C.parPctDisp : pct >= C.parPctDispSinHist;
+      if (!pico && !cronico) return;
+      const meta = pico ? b : h * 0.8;
+      const A = IDEAS_ACCION[cat];
+      out.push({ id: 'P|' + m + '|' + cat, regla: 'Paradas', area: A.area, horas: h, titulo: catNombre_(cat) + ' en la ' + m,
+        dato: n1(h) + ' h perdidas (' + n0(pct * 100) + '% del tiempo disponible de la máquina)' + (b != null ? '; promedio de las 4 semanas anteriores: ' + n1(b) + ' h.' : '; sin historia suficiente para comparar.'),
+        criterio: pico ? 'Supera en más de 30% el promedio de 4 semanas.' : 'Consume más del ' + n0((b != null ? C.parPctDisp : C.parPctDispSinHist) * 100) + '% del tiempo disponible de la máquina.',
+        accion: A.accion, indicador: 'Horas de ' + catNombre_(cat).toLowerCase() + ' en la ' + m + ' por semana', actual: h, meta: Math.round(meta * 10) / 10, mejor: 'menor', unidad: ' h' });
+    });
+  });
+  // 2) scrap por pieza
+  const rechPorPieza = {};
+  (R.rechazos || []).forEach(function (r) { const x = rechPorPieza[r.pieza] = rechPorPieza[r.pieza] || {}; const k = r.causa || 'Sin causa'; x[k] = (x[k] || 0) + num_(r.cant); });
+  Object.keys(R.piezas).forEach(function (p) {
+    const z = R.piezas[p], vol = z.ok + z.scrap; if (vol < C.scrMinVol) return;
+    const sp = z.scrap / vol * 100;
+    const b = promedioHist_(hist, function (W) { const y = W.piezas && W.piezas[p]; return y && y.ok + y.scrap >= 100 ? y.scrap / (y.ok + y.scrap) * 100 : null; });
+    let ref = null, criterio = '';
+    if (metaScrap && sp >= metaScrap * C.scrSobreMeta && sp - metaScrap >= C.scrMinPp) { ref = metaScrap; criterio = 'Supera en más de 50% la meta de scrap de la planta (' + n1(metaScrap) + '%).'; }
+    else if (!metaScrap && b != null && sp >= b * C.scrSobreHist && sp - b >= C.scrMinPpHist) { ref = b; criterio = 'Supera en más de 50% su propio promedio de 4 semanas.'; }
+    else if (!metaScrap && b == null && sp >= C.scrSinRef) { ref = 0; criterio = 'Scrap mayor a ' + C.scrSinRef + '% sin meta cargada ni historia para comparar.'; }
+    if (ref == null) return;
+    const exceso = Math.max(0, z.scrap - ref / 100 * vol), u = uphDe_(R, p, z.maq);
+    const causas = rechPorPieza[p] ? Object.keys(rechPorPieza[p]).sort(function (a, c) { return rechPorPieza[p][c] - rechPorPieza[p][a]; }) : [];
+    const recurrente = hist && hist[0] && hist[0].piezas && hist[0].piezas[p] && (function (y) { const v = y.ok + y.scrap; return v >= 100 && y.scrap / v * 100 >= (ref || C.scrSinRef); })(hist[0].piezas[p]);
+    out.push({ id: 'S|' + p, regla: 'Scrap', area: 'Calidad', horas: u ? exceso / u.v : 0, horasEst: !u || u.est, titulo: 'Scrap de la pieza ' + p + ' (' + (z.maq || '') + ')',
+      dato: n1(sp) + '% de scrap sobre ' + n0(vol) + ' piezas inyectadas (' + n0(z.scrap) + ' u)' + (b != null ? '; promedio de 4 semanas: ' + n1(b) + '%' : '') + (causas.length ? '. Causa principal en control: ' + causas[0] + ' (' + n0(rechPorPieza[p][causas[0]]) + ' u)' : '') + '.',
+      criterio: criterio,
+      accion: (recurrente ? 'Es la segunda semana seguida: abrir una no conformidad con método 8D. ' : '') + 'Hacer el Pareto de defectos de la pieza y verificar los parámetros de inyección y la temperatura de molde contra el plan de control.',
+      indicador: 'Scrap de la pieza ' + p, actual: sp, meta: Math.round((ref || (metaScrap || 3)) * 10) / 10, mejor: 'menor', unidad: '%' });
+  });
+  // 3) cumplimiento del plan
+  if (R.programado >= C.planMin) {
+    const cumpl = R.ok / R.programado * 100;
+    if (cumpl < C.planCumpl) {
+      const falt = Object.keys(R.progPiezas).map(function (p) { const f = Math.max(0, R.progPiezas[p] - ((R.piezas[p] || {}).ok || 0)); const m = R.progMaq[p] || (R.piezas[p] || {}).maq; const u = uphDe_(R, p, m); return { p: p, f: f, m: m, h: u ? f / u.v : 0, est: !u || u.est }; }).filter(function (x) { return x.f > 0; }).sort(function (a, b) { return b.f - a.f; });
+      const tot = falt.reduce(function (a, x) { return a + x.f; }, 0), top = falt.slice(0, 3), topF = top.reduce(function (a, x) { return a + x.f; }, 0);
+      out.push({ id: 'C', regla: 'Plan', area: 'Planificación', horas: falt.reduce(function (a, x) { return a + x.h; }, 0), horasEst: falt.some(function (x) { return x.est; }), titulo: 'Cumplimiento del plan: ' + n0(cumpl) + '%',
+        dato: 'Faltaron ' + n0(tot) + ' piezas de lo programado; el ' + n0(tot ? topF / tot * 100 : 0) + '% se concentra en ' + top.map(function (x) { return x.p + ' (' + (x.m || '—') + ', ' + n0(x.f) + ' u)'; }).join(', ') + '.',
+        criterio: 'Cumplimiento menor al ' + C.planCumpl + '% con más de ' + n0(C.planMin) + ' piezas programadas.',
+        accion: 'Reprogramar el faltante en el Gantt (📋 Falta programar) y revisar el estándar de u/h de esas piezas contra lo real: si el estándar es optimista, el plan nace incumplible.',
+        indicador: 'Cumplimiento del plan', actual: cumpl, meta: 90, mejor: 'mayor', unidad: '%' });
+    }
+  }
+  // 4) mantenimiento: preventivos vencidos y órdenes detenidas por rotura (riesgo)
+  const porMaq = {};
+  (R.preventivosVencidos || []).filter(function (x) { return x.dias >= C.prevDias; }).forEach(function (x) { const k = maqId_(x.maquina) || x.maquina; (porMaq[k] = porMaq[k] || { prev: [], det: [] }).prev.push(x); });
+  const corte = sumarDias_(R.domingo, 1);
+  (R.ordDetenidas || []).forEach(function (o) { const d = o.desde ? Math.round((new Date(corte + 'T12:00:00Z') - new Date(String(o.desde).slice(0, 10) + 'T12:00:00Z')) / 864e5) : null; if (d != null && d >= C.detDias) (porMaq[o.maq] = porMaq[o.maq] || { prev: [], det: [] }).det.push({ num: o.num, pieza: o.pieza, dias: d, motivo: o.motivo }); });
+  Object.keys(porMaq).forEach(function (m) {
+    const x = porMaq[m], corr = num_((R.maq[m] || {}).correctivo);
+    const partes = [];
+    if (x.prev.length) partes.push(x.prev.length + ' preventivo' + (x.prev.length > 1 ? 's' : '') + ' vencido' + (x.prev.length > 1 ? 's' : '') + ' (' + x.prev.map(function (p) { return p.tarea + ', ' + p.dias + ' días'; }).join('; ') + ')');
+    if (x.det.length) partes.push(x.det.length + ' OP detenida' + (x.det.length > 1 ? 's' : '') + ' por rotura (' + x.det.map(function (o) { return o.num + ' ' + o.pieza + ', ' + o.dias + ' días'; }).join('; ') + ')');
+    if (corr) partes.push(n1(corr) + ' h de correctivo en la semana');
+    out.push({ id: 'M|' + m, regla: 'Mantenimiento', area: 'Mantenimiento', horas: corr, riesgo: true, titulo: 'Mantenimiento atrasado en la ' + m,
+      dato: partes.join('; ') + '.', criterio: 'Preventivo vencido hace ' + C.prevDias + ' días o más, u OP detenida por rotura hace ' + C.detDias + ' días o más.',
+      accion: (x.prev.length ? 'Programar el preventivo atrasado en la próxima ventana de baja carga del Gantt. ' : '') + (x.det.length ? 'Definir fecha de reparación de la rotura y reprogramar la OP en otra máquina compatible si la demora sigue.' : ''),
+      indicador: 'Preventivos vencidos en la ' + m, actual: x.prev.length, meta: 0, mejor: 'menor', unidad: '' });
+  });
+  // Pareto: primero lo que más horas cuesta; el riesgo de mantenimiento entra con al menos 2 h para no quedar siempre último
+  out.forEach(function (i) { i.puntaje = Math.max(num_(i.horas), i.riesgo ? 2 : 0); });
+  out.sort(function (a, b) { return b.puntaje - a.puntaje; });
+  return { ideas: out.slice(0, C.maxIdeas), descartadas: Math.max(0, out.length - C.maxIdeas), dato: dato };
+}
+// Valor del mismo indicador en otra semana (para el seguimiento)
+function valorIndicador_(id, R) {
+  const p = String(id).split('|');
+  if (p[0] === 'P') return R.turnos ? num_(((R.catMaq || {})[p[1]] || {})[p[2]]) : null;
+  if (p[0] === 'S') { const z = R.piezas[p.slice(1).join('|')]; return z && z.ok + z.scrap >= 100 ? z.scrap / (z.ok + z.scrap) * 100 : null; }
+  if (p[0] === 'C') return R.programado ? R.ok / R.programado * 100 : null;
+  if (p[0] === 'M') return (R.preventivosVencidos || []).filter(function (x) { return (maqId_(x.maquina) || x.maquina) === p[1] && x.dias >= IDEAS_CRIT.prevDias; }).length;
+  if (p[0] === 'D') return R.paradas ? (num_(R.cat.parada_maquina) + num_(R.cat.otros)) / R.paradas * 100 : null;
+  return null;
+}
+function seguimientoIdeas_(previas, R) {
+  return (previas || []).map(function (i) {
+    const v = valorIndicador_(i.id, R);
+    let estado = 'Sin datos esta semana';
+    if (v != null) {
+      const mejor = i.mejor === 'mayor' ? v - i.actual : i.actual - v, base = Math.abs(i.actual) || 1;
+      const enMeta = i.mejor === 'mayor' ? v >= i.meta : v <= i.meta;
+      estado = enMeta ? 'Meta alcanzada' : (mejor / base >= 0.1 ? 'Mejoró' : (mejor / base <= -0.1 ? 'Empeoró' : 'Sin cambios'));
+    }
+    return { titulo: i.titulo, indicador: i.indicador, antes: i.actual, ahora: v, meta: i.meta, unidad: i.unidad, estado: estado };
+  });
+}
+function htmlIdeas_(I, seg) {
+  const H = hInf_(), e = H.e, n0 = H.n0, n1 = H.n1;
+  const fmt = function (v, u) { return v == null ? '—' : (u === '%' ? n1(v) + '%' : (u === ' h' ? n1(v) + ' h' : n0(v))); };
+  let c = H.titulo('Acciones de mejora recomendadas', I.ideas.length ? 'ordenadas por horas perdidas' : '');
+  c += '<tr><td style="padding:0 28px">';
+  if (I.dato) c += '<div style="border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px;color:#78350f"><b>Calidad del dato.</b> ' + e(I.dato.dato) + ' ' + e(I.dato.accion) + ' <span style="color:#92400e">Responsable: ' + e(I.dato.area) + '. Meta: menos del ' + n0(I.dato.meta) + '%.</span></div>';
+  if (!I.ideas.length) c += '<div style="font-size:13px;color:#475569">Ningún indicador superó los criterios de alerta esta semana.</div>';
+  I.ideas.forEach(function (i, k) {
+    const imp = i.riesgo ? 'Riesgo' + (i.horas ? ' · ' + n1(i.horas) + ' h' : '') : ((i.horasEst ? '≈ ' : '') + n1(i.horas) + ' h' + (i.regla !== 'Paradas' ? ' equivalentes' : ''));
+    const col = k === 0 ? ['#fef2f2', '#fecaca', '#991b1b'] : ['#f8fafc', '#e2e8f0', '#334155'];
+    c += '<div style="border:1px solid ' + col[1] + ';border-radius:10px;padding:10px 12px;margin-bottom:8px">' +
+      '<div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:4px"><span style="display:inline-block;background:' + col[0] + ';color:' + col[2] + ';border:1px solid ' + col[1] + ';border-radius:6px;padding:1px 7px;font-size:12px;margin-right:6px">' + (k + 1) + ' · ' + e(imp) + '</span>' + e(i.titulo) + '</div>' +
+      '<table role="presentation" style="width:100%;border-collapse:collapse;font-size:13px;line-height:1.5">' +
+      '<tr><td style="width:96px;color:#64748b;vertical-align:top;padding:1px 0">Hallazgo</td><td style="padding:1px 0">' + e(i.dato) + '</td></tr>' +
+      '<tr><td style="color:#64748b;vertical-align:top;padding:1px 0">Criterio</td><td style="padding:1px 0;color:#475569">' + e(i.criterio) + '</td></tr>' +
+      '<tr><td style="color:#64748b;vertical-align:top;padding:1px 0">Acción</td><td style="padding:1px 0">' + e(i.accion) + '</td></tr>' +
+      '<tr><td style="color:#64748b;vertical-align:top;padding:1px 0">Responsable</td><td style="padding:1px 0">' + e(i.area) + '</td></tr>' +
+      '<tr><td style="color:#64748b;vertical-align:top;padding:1px 0">Indicador</td><td style="padding:1px 0">' + e(i.indicador) + ': <b>' + fmt(i.actual, i.unidad) + '</b> → meta ' + (i.mejor === 'mayor' ? '≥ ' : '≤ ') + fmt(i.meta, i.unidad) + '</td></tr></table></div>';
+  });
+  if (I.descartadas) c += '<div style="font-size:11px;color:#64748b">Hubo ' + I.descartadas + ' alerta' + (I.descartadas > 1 ? 's' : '') + ' más de menor impacto; se muestran las ' + IDEAS_CRIT.maxIdeas + ' principales.</div>';
+  if (seg && seg.length) {
+    const tono = { 'Meta alcanzada': '#047857', 'Mejoró': '#047857', 'Sin cambios': '#b45309', 'Empeoró': '#b91c1c', 'Sin datos esta semana': '#64748b' };
+    c += '<div style="margin-top:12px;font-size:13px;font-weight:800;color:#0f172a">Seguimiento de las acciones de la semana anterior</div><table role="presentation" style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px"><tr style="background:#f1f5f9;color:#334155;text-align:left"><th style="padding:5px 8px">Indicador</th><th style="padding:5px 8px;text-align:right">Antes</th><th style="padding:5px 8px;text-align:right">Ahora</th><th style="padding:5px 8px;text-align:right">Meta</th><th style="padding:5px 8px">Estado</th></tr>';
+    seg.forEach(function (x) { c += '<tr style="border-top:1px solid #e2e8f0"><td style="padding:5px 8px">' + e(x.indicador) + '</td><td style="padding:5px 8px;text-align:right">' + fmt(x.antes, x.unidad) + '</td><td style="padding:5px 8px;text-align:right">' + fmt(x.ahora, x.unidad) + '</td><td style="padding:5px 8px;text-align:right">' + fmt(x.meta, x.unidad) + '</td><td style="padding:5px 8px;font-weight:800;color:' + tono[x.estado] + '">' + e(x.estado) + '</td></tr>'; });
+    c += '</table>';
+  }
+  const K = IDEAS_CRIT;
+  c += '<div style="font-size:11px;color:#64748b;margin-top:8px;line-height:1.5">Criterios: paradas de ' + K.parMinH + ' h o más por máquina y causa, que superen en 30% el promedio de las 4 semanas anteriores o consuman más del ' + n0(K.parPctDisp * 100) + '% del tiempo disponible; scrap por pieza con más de ' + K.scrMinVol + ' piezas inyectadas y 50% por encima de la meta (o de su promedio si no hay meta); cumplimiento del plan menor al ' + K.planCumpl + '%; preventivos vencidos hace ' + K.prevDias + ' días o más. Las horas equivalentes de scrap y plan se calculan con el estándar u/h de cada pieza (≈: estimado con el ritmo real de la máquina).</div>';
+  c += '</td></tr>';
+  return c;
+}
+function textoIdeas_(I) {
+  if (!I || !I.ideas || (!I.ideas.length && !I.dato)) return '';
+  const H = hInf_(), n1 = H.n1;
+  let t = '\n💡 Acciones de mejora:\n';
+  if (I.dato) t += '• Calidad del dato: ' + I.dato.dato + '\n';
+  I.ideas.forEach(function (i, k) { t += (k + 1) + '. ' + i.titulo + ' (' + (i.riesgo ? 'riesgo' : n1(i.horas) + ' h') + ') → ' + i.accion.split('.')[0] + '. Resp.: ' + i.area + '\n'; });
+  return t;
+}
 function htmlInforme_(R, P, verPrecios, extra) {
   const H = hInf_(), e = H.e, n0 = H.n0, n1 = H.n1;
   extra = extra || {};
@@ -1699,6 +1872,8 @@ function htmlInforme_(R, P, verPrecios, extra) {
     H.tile('UTILIZACIÓN', n1(R.util) + '%', n1(R.disp) + ' h disponibles', R.util >= 80 ? 'bien' : (R.util < 60 && R.disp ? 'mal' : '')) +
     (verPrecios ? H.tile('FACTURACIÓN', plata(R.facturado), vs(R.facturado, P.facturado) + (R.sinPrecio ? '<br><span style="color:#b45309">' + n0(R.sinPrecio) + ' u sin precio</span>' : ''), '') : H.tile('TURNOS CARGADOS', n0(R.turnos), vs(R.turnos, P.turnos), '')) +
     '</tr></table></td></tr>';
+  // --- acciones de mejora (10/12/2026)
+  if (extra.ideas) c += htmlIdeas_(extra.ideas, extra.seguimiento);
   // --- cumplimiento del plan
   c += H.titulo('Cumplimiento del plan', R.programado ? 'programado ' + n0(R.programado) + ' · producido ' + n0(R.ok) + ' · <b>' + n1(cumpl) + '%</b>' : '');
   const conPlan = plan.filter(function (x) { return x.prog; }).sort(function (a, b) { return a.c - b.c; });
@@ -1864,7 +2039,7 @@ function textoOrd_(R) {
   return t.trim();
 }
 function puedeVerPreciosSrv_(u) { return !!u && (u.rol === 'admin' || (puede(u, 'catalogo', 'view') && !(u.permisos && u.permisos.detalle && u.permisos.detalle.precios_ver === false))); }
-function armarInforme_(u, lunes, tipo) {
+function armarInforme_(u, lunes, tipo, conIdeas) {
   tipo = INF_TIPOS[tipo] ? tipo : 'prod';
   const mods = obtenerEstadoModulos();
   try { const arch = leerArchivo_(true).map(function (x) { return x.o; }).filter(function (o) { return o; }); if (arch.length) mods.orders = (mods.orders || []).concat(arch); } catch (e) {}
@@ -1881,8 +2056,18 @@ function armarInforme_(u, lunes, tipo) {
   const fueraDet = fueraIds.map(function (m) { const d = setup[m].desde || ''; return { m: m, motivo: setup[m].motivo || '', desde: d, dias: d ? Math.max(0, Math.round((new Date(hoyIso + 'T12:00:00Z') - new Date(d + 'T12:00:00Z')) / 864e5)) : null }; });
   const metaScrap = mods.kpis && mods.kpis.scrap && num_(mods.kpis.scrap.meta);
   const extra = { generado: generado, fueraServicio: fueraServicio, fueraIds: fueraIds, fueraDet: fueraDet, stockBajo: stockBajo, metaScrap: metaScrap };
+  // acciones de mejora: R contra sus 4 semanas anteriores; el seguimiento rehace las de la semana anterior (P contra las 4 previas a ella)
+  // conIdeas: en pantalla lo elige el botón 💡; en el envío automático, solo si está tildado "en el envío automático" (ideasMail)
+  if (tipo === 'prod' && conIdeas === true) {
+    try {
+      const hist = [P]; for (let k = 2; k <= 5; k++) hist.push(datosSemana_(mods, regs, sumarDias_(lunes, -7 * k)));
+      extra.ideas = ideasMejora_(R, hist.slice(0, 4), metaScrap, extra);
+      const prev = ideasMejora_(P, hist.slice(1, 5), metaScrap, extra);
+      extra.seguimiento = seguimientoIdeas_((prev.dato ? [prev.dato] : []).concat(prev.ideas || []), R);
+    } catch (e) { try { registrarErrorServidor_(e, { parameter: { action: 'informe: ideas de mejora' } }, 'INFORME'); } catch (e2) {} }
+  }
   const html = tipo === 'mant' ? htmlMant_(R, extra) : (tipo === 'ord' ? htmlOrd_(R, extra) : htmlInforme_(R, P, verPrecios, extra));
-  const texto = tipo === 'mant' ? textoMant_(R, extra) : (tipo === 'ord' ? textoOrd_(R) : textoInforme_(R, P, verPrecios));
+  const texto = tipo === 'mant' ? textoMant_(R, extra) : (tipo === 'ord' ? textoOrd_(R) : textoInforme_(R, P, verPrecios) + textoIdeas_(extra.ideas));
   return { status: 'ok', semana: lunes, tipo: tipo, html: html, texto: texto, resumen: { ok: R.ok, scrapPct: R.scrapPct, util: R.util, facturado: verPrecios ? R.facturado : null, programado: R.programado } };
 }
 function accionInforme(u, body) {
@@ -1890,7 +2075,7 @@ function accionInforme(u, body) {
     if (u.rol !== 'admin') return { status: 'error', error: 'Solo el administrador puede enviar el informe por mail.' };
     const sem = /^\d{4}-\d{2}-\d{2}$/.test(String(body.semana || '')) ? lunesDe_(String(body.semana)) : '';
     try {
-      const r = enviarInformeSemanal(true, { semana: sem, manual: true, por: u, tipo: INF_TIPOS[body.tipo] ? body.tipo : 'prod' });
+      const r = enviarInformeSemanal(true, { semana: sem, manual: true, por: u, tipo: INF_TIPOS[body.tipo] ? body.tipo : 'prod', ideas: body.ideas === true });
       return { status: /^Informe enviado/.test(r) ? 'ok' : 'error', mensaje: r, error: /^Informe enviado/.test(r) ? '' : r };
     } catch (e) {
       const m = String(e.message || e);
@@ -1902,7 +2087,7 @@ function accionInforme(u, body) {
   if (!(u.rol === 'admin' || puede(u, 'indicadores', 'view') || puede(u, 'ordenes', 'view'))) return { status: 'error', error: 'Tu usuario no puede ver el informe.' };
   const hoy = isoDia_(new Date());
   const lunes = /^\d{4}-\d{2}-\d{2}$/.test(String(body.semana || '')) ? lunesDe_(String(body.semana)) : sumarDias_(lunesDe_(hoy), -7);
-  return armarInforme_(u, lunes, body.tipo);
+  return armarInforme_(u, lunes, body.tipo, body.ideas === true);
 }
 // Lo llama el disparador semanal de Apps Script (función inoferInformeSemanal del Código.gs)
 // El disparador del informe corre cada hora y el servidor decide si toca mandar (día y hora elegidos en INOFER)
@@ -2054,7 +2239,8 @@ function enviarInformeTipo_(tipo, forzar, opc) {
   if (!forzar) { lockInf = LockService.getScriptLock(); if (!lockInf.tryLock(30000)) return 'Otro envío en curso.'; if (props.getProperty(marca)) { lockInf.releaseLock(); return clave + ': el de esa semana ya se envió.'; } }
   const admin = { rol: 'admin', usuario: 'sistema', nombre: 'Informe automático', permisos: {} };
   const quien = opc.por ? (opc.por.nombre || opc.por.usuario) : '';
-  const inf = armarInforme_(admin, lunes, tipo);
+  // (10/12/2026) acciones de mejora: a mano, lo que eligió el botón 💡; automático, solo con "ideasMail" tildado (apagado de fábrica: en prueba)
+  const inf = armarInforme_(admin, lunes, tipo, opc.manual ? opc.ideas === true : cfg.ideasMail === true);
   const Hs = hInf_();
   const asunto = 'INOFER · ' + (tipo === 'prod' ? 'Producción' : T.titulo) + ' · semana ' + Hs.semIso(lunes) + ' (' + Hs.fd(lunes) + ' al ' + Hs.fd(sumarDias_(lunes, 6)) + ')';
   const html = inf.html, texto = inf.texto.replace(/\*/g, '');

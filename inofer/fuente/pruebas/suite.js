@@ -2113,6 +2113,52 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(r.claves && r.sistema, 'faltan datos nuevos en el contexto: ' + JSON.stringify(r));
       ok(r.parcial && r.nCatIA < r.totCat && r.conLaPieza, 'la base no se recortó bien: ' + JSON.stringify(r));
     });
+    await prueba('Informe semanal: acciones de mejora objetivas (criterio, responsable, indicador, meta) y seguimiento (10/12/2026)', async () => {
+      const r = await A.evaluate(async () => {
+        const w = ms => new Promise(res => setTimeout(res, ms));
+        const nom = (GANTT_MACHINES_CONFIG.find(x => x.id === '200V') || {}).name || '200V';
+        // 4 semanas "normales" (3 h de cambio de molde, scrap 2 %) y una semana mala (12 h de cambio de molde, scrap 9 % en IM-1)
+        const sem = ['2027-02-01', '2027-02-08', '2027-02-15', '2027-02-22', '2027-03-01'];
+        const logs = [];
+        sem.forEach((l, i) => {
+          const mala = i === 4;
+          for (let d = 0; d < 5; d++) {
+            const f = new Date(l + 'T12:00:00'); f.setDate(f.getDate() + d); const fe = f.toISOString().slice(0, 10);
+            logs.push({ id: 'im-' + i + '-' + d, date: fe, turno: 'Mañana', startTime: '06:00', endTime: '14:00', okPcs: 600, scrapPcs: mala ? 60 : 12, operator: 'X',
+              paradas: [{ codigo: '1-Cambio de molde', min: mala ? 144 : 36 }] });
+          }
+        });
+        productionOrders.push({ id: 'ord-im', ordNumber: '8801', part: 'IM-1', machine: nom, qtyTarget: 100000, unitsPerHour: 100, status: 'En Proceso', logs });
+        saveProductionOrders(); await w(3500);
+        const t = inoferAuthToken();
+        const con = await inoferCloudPost({ action: 'informeSemanal', token: t, semana: '2027-03-01', ideas: true });
+        const ant = await inoferCloudPost({ action: 'informeSemanal', token: t, semana: '2027-02-22', ideas: true });
+        const sin = await inoferCloudPost({ action: 'informeSemanal', token: t, semana: '2027-03-01' });
+        // ventana del informe: botón 💡 que muestra u oculta las acciones
+        try { localStorage.removeItem('inofer_informe_ideas_v1'); } catch (e) { }
+        inoferInformeSemanal('2027-03-01'); await w(2500);
+        const fr = () => (document.querySelector('#infFrame') || {}).srcdoc || '';
+        const btn = document.getElementById('infIdeasBtn');
+        const ui = { boton: btn ? btn.textContent : null, conVentana: /Acciones de mejora recomendadas/.test(fr()) };
+        if (btn) { btn.click(); await w(2500); ui.boton2 = btn.textContent; ui.sinVentana = !/Acciones de mejora recomendadas/.test(fr()); btn.click(); await w(300); }
+        document.querySelectorAll('.fixed.inset-0').forEach(x => { if (x.querySelector('#infFrame')) x.remove(); });
+        const i = productionOrders.findIndex(o => o.id === 'ord-im'); productionOrders.splice(i, 1); saveProductionOrders(); await w(2500);
+        return { html: con.html || '', texto: con.texto || '', err: con.error, antHtml: ant.html || '', sinHtml: sin.html || '', ui };
+      });
+      const h = r.html; if (process.env.VOLCAR_INFORME) require('fs').writeFileSync(process.env.VOLCAR_INFORME, h);
+      ok(/Acciones de mejora recomendadas/.test(h), 'el informe no tiene la sección de acciones: ' + (r.err || ''));
+      const p1 = h.indexOf('Cambio de molde en la 200V'), p2 = h.indexOf('Scrap de la pieza IM-1');
+      ok(p1 > 0 && p2 > 0, 'faltan las dos alertas esperadas');
+      ok(p1 < p2, 'no están ordenadas por horas perdidas (12 h de cambio de molde > scrap)');
+      ok(/12 h perdidas/.test(h) && /promedio de las 4 semanas anteriores: 3 h/.test(h), 'el hallazgo no muestra el dato y el promedio');
+      ok(/SMED/.test(h) && /Producción \/ Matricería/.test(h) && /meta ≤ 3 h/.test(h), 'falta acción, responsable o meta');
+      ok(/Criterio/.test(h) && /Supera en más de 30% el promedio/.test(h), 'falta el criterio que disparó la alerta');
+      ok(/Seguimiento de las acciones de la semana anterior/.test(h) === false || /Indicador/.test(h), 'seguimiento mal armado');
+      ok(/Ningún indicador superó los criterios/.test(r.antHtml), 'una semana normal no debería traer alertas');
+      ok(r.ui.boton === '💡 Acciones de mejora: SÍ' && r.ui.conVentana && r.ui.boton2 === '💡 Acciones de mejora: NO' && r.ui.sinVentana, 'el botón 💡 de la ventana no muestra/oculta las acciones: ' + JSON.stringify(r.ui));
+      ok(r.sinHtml && !/Acciones de mejora/.test(r.sinHtml), 'sin pedirlas (botón 💡 en NO o envío automático en prueba) no deberían aparecer');
+      ok(/Acciones de mejora/.test(r.texto) && /Cambio de molde en la 200V/.test(r.texto), 'el resumen de texto no trae las acciones');
+    });
     await prueba('Sin errores en la consola', async () => { ok(!A._errs.length && !(B && B._errs.length), 'errores: ' + A._errs.concat(B ? B._errs : []).slice(0, 3).join(' | ')); });
   } finally {
     await b.close(); w.close(); srv.kill();
