@@ -23,6 +23,7 @@
         ] },
         { id: 'plan', nombre: 'Planificación', ico: '📅', items: [
           { tab: 'tabGanttBtn', ico: '📅', t: 'Plan Gantt', d: 'Semanal / mensual y asistente' },
+          { accion: () => window.inoferPlanReal && inoferPlanReal.abrir(), vis: () => !!sesion() && (esAdmin() || can('gantt', 'view') || can('ordenes', 'view') || can('partes', 'view')) && !!window.inoferPlanReal, ico: '📸', t: 'Plan vs real', d: 'Plan congelado del lunes contra lo producido, con la causa del desvío' },
           { accion: () => window.inoferAbrirOrdenarSemanas && inoferAbrirOrdenarSemanas(), vis: () => !!sesion() && can('gantt', 'edit') && !!window.inoferAbrirOrdenarSemanas, ico: '🔢', t: 'Ordenar / mover semanas', d: 'Número de semana correcto y pasar de una a otra' },
           { tab: 'tabStockBtn', ico: '📦', t: 'Stock', d: 'Material y producto terminado' },
           { tab: 'tabMantBtn', ico: '🔧', t: 'Mantenimiento', d: 'Roturas, preventivos, máquinas' }

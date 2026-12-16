@@ -1,0 +1,113 @@
+  <script>
+    // ===== Plan congelado vs real (16/12/2026) =====
+    // El servidor saca una FOTO del plan de la semana el lunes a las 6 (hoja BD_Plan_Foto) y la compara con lo producido
+    // en las órdenes (planVsReal_). Acá: Planificación → 📸 Plan vs real (semana, tarjetas, tabla por pieza con causa
+    // del desvío, grilla por máquina y día). "📸 Rehacer la foto" (admin o gantt edit) para cuando el plan se aprueba tarde.
+    (function () {
+      const $ = id => document.getElementById(id);
+      const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const toast = m => { try { showToast(m); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P55 toast'); } };
+      const sesion = () => (typeof inoferSession !== 'undefined' ? inoferSession : null);
+      const esAdmin = () => !!(sesion() && sesion().rol === 'admin');
+      const can = (a, n) => typeof inoferCan !== 'function' || inoferCan(a, n);
+      const enNube = () => typeof cloudApiUrl !== 'undefined' && !!cloudApiUrl && !!sesion() && sesion().modo === 'nube';
+      const api = async body => { const d = await inoferCloudPost(Object.assign({ token: inoferAuthToken() }, body)); if (!d || d.status !== 'ok') throw new Error((d && d.error) || 'Sin respuesta de la nube'); return d; };
+      const n0 = v => Math.round(Number(v) || 0).toLocaleString('es-AR');
+      const n1 = v => v == null ? '—' : (Math.round(Number(v) * 10) / 10).toLocaleString('es-AR');
+      const pad = n => String(n).padStart(2, '0');
+      const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+      const lunesDe = s => { const p = s.split('-').map(Number); const d = new Date(p[0], p[1] - 1, p[2], 12); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
+      const sumar = (s, n) => { const p = s.split('-').map(Number); const d = new Date(p[0], p[1] - 1, p[2] + n, 12); return iso(d); };
+      const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+      const fd = s => { const p = s.split('-'); return p[2] + '/' + p[1]; };
+      const fh = s => { try { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+      const color = v => v == null ? 'text-slate-500' : (v >= 90 ? 'text-emerald-700' : (v >= 75 ? 'text-amber-700' : 'text-rose-700'));
+      const MAQS = ['200V', '200N', '180', 'H50', 'Z30'];
+      let lunes = lunesDe(iso(new Date())), datos = null, conFoto = [];
+
+      function ventana() {
+        let w = $('inoferPlanReal'); if (w) w.remove();
+        w = document.createElement('div'); w.id = 'inoferPlanReal';
+        w.className = 'fixed inset-0 z-[200] flex items-start justify-center overflow-auto bg-slate-900/60 p-3';
+        w.innerHTML = `<div class="my-4 w-full max-w-6xl rounded-2xl bg-white text-slate-700 shadow-2xl">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+            <div><div class="text-lg font-black text-slate-800">📸 Plan vs real</div>
+            <div class="text-xs text-slate-500">El plan del lunes a las 6 queda congelado: los cambios que se hagan después en el Gantt no inflan el cumplimiento.</div></div>
+            <div class="flex items-center gap-1">
+              <button class="pr-ant rounded-lg border border-slate-300 px-2 py-1 font-bold hover:bg-slate-100">◀</button>
+              <span class="pr-sem min-w-[170px] text-center text-sm font-bold text-slate-800"></span>
+              <button class="pr-sig rounded-lg border border-slate-300 px-2 py-1 font-bold hover:bg-slate-100">▶</button>
+              <button class="pr-hoy ml-1 rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold hover:bg-slate-100">Esta semana</button>
+              <button class="pr-cerrar ml-2 rounded-lg px-3 py-1 text-xl text-slate-500 hover:bg-slate-100">✕</button></div></div>
+          <div class="pr-cuerpo p-5 text-sm">Cargando…</div></div>`;
+        document.body.appendChild(w);
+        w.addEventListener('click', e => { if (e.target === w || e.target.closest('.pr-cerrar')) w.remove(); });
+        w.querySelector('.pr-ant').onclick = () => { lunes = sumar(lunes, -7); cargar(w); };
+        w.querySelector('.pr-sig').onclick = () => { lunes = sumar(lunes, 7); cargar(w); };
+        w.querySelector('.pr-hoy').onclick = () => { lunes = lunesDe(iso(new Date())); cargar(w); };
+        return w;
+      }
+      const tarjeta = (t, v, sub, cls) => `<div class="rounded-xl border border-slate-200 p-3"><div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">${t}</div><div class="mt-1 text-2xl font-black ${cls || 'text-slate-800'}">${v}</div><div class="text-xs text-slate-500">${sub || ''}</div></div>`;
+      function pintar(w) {
+        const r = datos, T = r.totales;
+        w.querySelector('.pr-sem').textContent = 'Semana ' + fd(r.lunes) + ' al ' + fd(r.domingo);
+        const puedeFoto = esAdmin() || can('gantt', 'edit');
+        const hastaTxt = r.corte < 0 ? 'todavía no empezó' : (r.corte >= 6 ? 'semana completa' : 'hasta hoy (' + DIAS[r.corte] + ')');
+        let aviso = r.conFoto
+          ? `<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-sky-900"><div>📸 Foto del plan: <b>${esc(fh(r.foto.at))}</b> · ${esc(r.foto.como || '')}${r.foto.por && r.foto.por !== 'automática' ? ' · ' + esc(r.foto.por) : ''} · se mide ${hastaTxt}</div>${puedeFoto ? '<button class="pr-foto rounded-lg border border-sky-300 bg-white px-3 py-1 text-xs font-semibold hover:bg-sky-100">📸 Rehacer la foto con el Gantt de ahora</button>' : ''}</div>`
+          : `<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-amber-900"><div>⚠️ Esta semana no tiene foto del plan: se compara contra el <b>Gantt de hoy</b> (el número puede salir más alto que la realidad). La foto se saca sola el lunes a las 6.</div>${puedeFoto ? '<button class="pr-foto rounded-lg border border-amber-400 bg-white px-3 py-1 text-xs font-semibold hover:bg-amber-100">📸 Sacar la foto ahora</button>' : ''}</div>`;
+        let html = aviso;
+        if (!T.plan0 && !T.plan1 && !T.real) {
+          html += '<div class="mt-4 rounded-xl bg-slate-50 p-6 text-center text-slate-500">No hay nada programado ni producido esta semana.</div>';
+        } else {
+          html += `<div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+            ${tarjeta(r.conFoto ? 'Plan congelado' : 'Plan (Gantt de hoy)', n0(T.plan0), hastaTxt + ' · semana: ' + n0(T.plan0Semana))}
+            ${tarjeta('Producido', n0(T.real), n0(T.dentro0) + ' dentro del plan' + (T.fueraPlan ? ' · ' + n0(T.fueraPlan) + ' fuera' : ''))}
+            ${tarjeta('Cumplimiento real', n1(r.cumplReal) + '%', 'contra el plan congelado', color(r.cumplReal))}
+            ${tarjeta('Contra el Gantt de hoy', n1(r.cumplActual) + '%', 'lo que se medía antes', 'text-slate-500')}
+            ${tarjeta('Cambios al plan', '−' + n0(T.sacado) + ' / +' + n0(T.agregado), 'sacadas / agregadas · lo agregado no cuenta en el %')}</div>`;
+          if (r.conFoto && T.faltaPorCambio > 0) html += `<div class="mt-2 text-xs text-slate-600">De lo que faltó, <b>${n0(T.faltaPorCambio)}</b> piezas fueron por <b>cambiar el plan</b> (se sacaron del Gantt). De lo que se mantuvo en el plan se cumplió el <b class="${color(r.cumplMantenido)}">${n1(r.cumplMantenido)}%</b>.</div>`;
+          // tabla por pieza
+          const filas = r.filas;
+          html += `<div class="mt-5 font-black text-slate-800">Por pieza y máquina</div>
+            <div class="mt-2 overflow-x-auto"><table class="w-full text-sm"><thead><tr class="border-b text-left text-[11px] uppercase text-slate-400">
+            <th class="py-1">Pieza</th><th class="px-2">Máq.</th><th class="px-2 text-right">${r.conFoto ? 'Plan lunes' : 'Plan'}</th><th class="px-2 text-right">Plan hoy</th><th class="px-2 text-right">Producido</th><th class="px-2 text-right">%</th><th class="px-2">Causa del desvío</th></tr></thead><tbody>
+            ${filas.map(f => {
+              const cambio = f.cambio === 'agregado' ? '<span class="ml-1 rounded bg-violet-100 px-1 text-[10px] font-bold text-violet-700">agregada</span>' : f.cambio === 'sacado' ? '<span class="ml-1 rounded bg-slate-200 px-1 text-[10px] font-bold text-slate-700">sacada</span>' : f.cambio === 'reducido' ? '<span class="ml-1 rounded bg-slate-100 px-1 text-[10px] font-bold text-slate-600">reducida</span>' : f.cambio === 'aumentado' ? '<span class="ml-1 rounded bg-violet-50 px-1 text-[10px] font-bold text-violet-600">aumentada</span>' : '';
+              const causas = (f.causas || []).map((c, i) => `<div class="${i ? 'text-xs text-slate-500' : 'font-semibold text-slate-700'}">${esc(c.causa)}${c.pz ? ' <span class="text-slate-400">≈' + n0(c.pz) + ' pz</span>' : ''}${c.det ? '<span class="text-xs font-normal text-slate-500"> · ' + esc(c.det) + '</span>' : ''}</div>`).join('');
+              return `<tr class="border-b border-slate-100 align-top"><td class="py-1.5 font-semibold text-slate-800">${esc(f.pieza)}${cambio}</td><td class="px-2">${esc(f.maq)}</td><td class="px-2 text-right">${n0(f.p0)}</td><td class="px-2 text-right text-slate-500">${n0(f.p1)}</td><td class="px-2 text-right">${n0(f.real)}</td><td class="px-2 text-right font-bold ${color(f.pct)}">${f.pct == null ? '—' : n1(f.pct) + '%'}</td><td class="px-2">${causas || (f.pct != null && f.pct >= 95 ? '<span class="text-emerald-700">✓ cumplido</span>' : '')}</td></tr>`;
+            }).join('')}</tbody></table></div>`;
+          // grilla por máquina y día
+          const maqs = Object.keys(r.maquinas).sort((a, b) => (MAQS.indexOf(a) + 99 * (MAQS.indexOf(a) < 0)) - (MAQS.indexOf(b) + 99 * (MAQS.indexOf(b) < 0)));
+          html += `<div class="mt-5 font-black text-slate-800">Por máquina y día <span class="text-xs font-normal text-slate-500">(plan congelado → producido)</span></div>
+            <div class="mt-2 overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b text-slate-400"><th class="py-1 text-left">Máquina</th>${DIAS.map((d, i) => `<th class="px-1 ${i === r.corte && r.corte < 6 ? 'text-sky-700' : ''}">${d} ${fd(sumar(r.lunes, i))}</th>`).join('')}</tr></thead><tbody>
+            ${maqs.map(m => { const g = r.maquinas[m]; return `<tr class="border-b border-slate-100"><td class="py-1.5 font-bold text-slate-800">${esc(m)}</td>${DIAS.map((d, i) => {
+              const p = g.p0[i], x = g.r[i], fut = i > r.corte; if (!p && !x) return '<td class="px-1 text-center text-slate-300">·</td>';
+              const pct = p ? x / p * 100 : null; const cl = fut ? 'text-slate-400' : (!p ? 'text-violet-700' : (pct >= 95 ? 'text-emerald-700' : (x > 0 ? 'text-amber-700' : 'text-rose-700')));
+              return `<td class="px-1 text-center"><div class="text-slate-500">${p ? n0(p) : '—'}</div><div class="font-bold ${cl}">${fut ? '' : n0(x)}</div></td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div>`;
+          html += `<div class="mt-4 text-[11px] leading-relaxed text-slate-500">Cómo se calcula: por pieza y máquina se cuenta lo producido hasta lo programado (lo que se hizo de más no tapa lo que faltó de otra pieza). Lo que se agregó al Gantt después de la foto (urgencias) queda fuera del porcentaje. La causa sale de los datos cargados: piezas sacadas del Gantt (OP terminada antes, rotura), máquina fuera de servicio, días programados sin turnos cargados, días en que la máquina hizo otra pieza, paradas de esa pieza (por causa), scrap y rechazos; "≈ pz" son piezas equivalentes con su u/h.</div>`;
+        }
+        w.querySelector('.pr-cuerpo').innerHTML = html;
+        const bf = w.querySelector('.pr-foto');
+        if (bf) bf.onclick = async () => {
+          if (r.conFoto && !confirm('¿Rehacer la foto con el Gantt de AHORA?\n\nLa foto anterior se pierde y el cumplimiento se va a medir contra el plan nuevo.')) return;
+          const motivo = r.conFoto ? (prompt('Motivo (por ejemplo: el plan se aprobó el martes):', '') || '') : '';
+          try { const d = await api({ action: 'planFotoTomar', semana: lunes, motivo }); datos = d.resultado; conFoto = d.semanasConFoto || []; pintar(w); toast('📸 Foto del plan guardada'); }
+          catch (e) { toast('No se pudo: ' + e.message); }
+        };
+      }
+      async function cargar(w) {
+        w.querySelector('.pr-sem').textContent = 'Semana ' + fd(lunes) + ' al ' + fd(sumar(lunes, 6));
+        w.querySelector('.pr-cuerpo').innerHTML = '<div class="p-6 text-center text-slate-500">Calculando…</div>';
+        try { const d = await api({ action: 'planVsReal', semana: lunes }); datos = d.resultado; conFoto = d.semanasConFoto || []; pintar(w); }
+        catch (e) { w.querySelector('.pr-cuerpo').innerHTML = '<div class="rounded-lg bg-rose-50 p-3 text-rose-800">No se pudo calcular: ' + esc(e.message) + '</div>'; }
+      }
+      function abrir(sem) {
+        const w = ventana();
+        if (sem) lunes = lunesDe(sem);
+        if (!enNube()) { w.querySelector('.pr-cuerpo').innerHTML = '<div class="rounded-lg bg-amber-50 p-3 text-amber-800">Plan vs real necesita la conexión a la nube.</div>'; return w; }
+        cargar(w); return w;
+      }
+      window.inoferPlanReal = { abrir, datos: () => datos, semanasConFoto: () => conFoto };
+    })();
+  </script>

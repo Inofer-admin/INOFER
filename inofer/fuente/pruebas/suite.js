@@ -9,7 +9,7 @@ const PUERTO_NUBE = 18900 + Math.floor(Math.random() * 500), PUERTO_WEB = PUERTO
 const NUBE = `http://127.0.0.1:${PUERTO_NUBE}/exec`;
 const resultados = [];
 const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'inofer-pruebas-'));
-fs.writeFileSync(path.join(tmp, 'servidor_nucleo.js'), '// INOFER_NUCLEO_OK\n' + fs.readFileSync(path.join(FUENTE, 'servidor', 'servidor.gs'), 'utf8') + '\nreturn { doGet: doGet, doPost: doPost, restablecerClaveAdmin: restablecerClaveAdmin, enviarInformeSemanal: enviarInformeSemanal, copiaDeSeguridad: copiaDeSeguridad, revisarAvisosPush_: revisarAvisosPush_, turnoInformeCerca_: turnoInformeCerca_ };\n');
+fs.writeFileSync(path.join(tmp, 'servidor_nucleo.js'), '// INOFER_NUCLEO_OK\n' + fs.readFileSync(path.join(FUENTE, 'servidor', 'servidor.gs'), 'utf8') + '\nreturn { doGet: doGet, doPost: doPost, restablecerClaveAdmin: restablecerClaveAdmin, enviarInformeSemanal: enviarInformeSemanal, copiaDeSeguridad: copiaDeSeguridad, revisarAvisosPush_: revisarAvisosPush_, turnoInformeCerca_: turnoInformeCerca_, fotoPlanRevisar_: fotoPlanRevisar_ };\n');
 fs.writeFileSync(path.join(tmp, 'servidor.js'), fs.readFileSync(path.join(FUENTE, 'servidor', 'cargador.js'), 'utf8')); // como publicar.sh: servidor.js = cargador seguro
 const html = fs.readFileSync(path.join(FUENTE, 'res', 'web', 'index.html'), 'utf8');
 const VERSIONES_PRUEBA = ['2026.01.01.01', '2026.01.02.01'];
@@ -1214,26 +1214,26 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       await pedir('/__run?f=' + encodeURIComponent("(function(){ PropertiesService.getScriptProperties().setProperty('RESPALDOS', JSON.stringify([{ id: 'copia-prueba', fecha: new Date().toISOString(), nombre: 'INOFER respaldo prueba' }])); })"));
       // si una sincronización con la nube trae la semana de vuelta en el medio, la prueba no tiene nada que recuperar: se reintenta
       let r; for (let intento = 0; intento < 3; intento++) {
-      r = await A.evaluate(async () => {
+      r = await A.evaluate(async NUEVA => {
         const esperar = ms => new Promise(res => setTimeout(res, ms));
         const n = await (await fetch(cloudApiUrl + '?action=json&partes=0&t=' + Date.now() + inoferTokenParam())).json();
         const nube = (n.modules || {}).gantt || {}; const code = Object.keys(nube).find(c => Object.values((nube[c] || {}).machines || {}).some(m => (m.items || []).length));
         if (!code) return { sinSemana: true };
         const antes = JSON.stringify(nube[code].machines);
         ganttWeeksData[code].machines = {}; // se "rompe" la semana en este equipo
-        ganttWeeksData['SEM-RG-NUEVA'] = { code: 'SEM-RG-NUEVA', name: 'nueva', startDate: '2030-01-07', machines: {} };
+        ganttWeeksData[NUEVA] = { code: NUEVA, name: 'nueva', startDate: '2030-01-07', machines: {} };
         // espera a que aparezca lo pedido (la copia viene de la nube y a veces tarda más de 1 s)
         const hasta = async (fn, ms = 10000) => { const t0 = Date.now(); let v; while (!(v = fn()) && Date.now() - t0 < ms) await esperar(150); return v; };
         inoferRecuperarGantt();
         const f = await hasta(() => document.querySelector('#inoferRecGantt .rg-f:not([data-f="0"])') || document.querySelector('#inoferRecGantt .rg-f')); f.click();
         const chk = await hasta(() => document.querySelector(`#inoferRecGantt .rg-c[data-c="${code}"]`)); await esperar(200); const marcada = chk && chk.checked;
-        const bor = document.querySelector('#inoferRecGantt .rg-b[data-c="SEM-RG-NUEVA"]'); if (bor) bor.checked = true;
+        const bor = document.querySelector('#inoferRecGantt .rg-b[data-c="' + NUEVA + '"]'); if (bor) bor.checked = true;
         document.querySelector('#inoferRecGantt .rg-ok').click(); await esperar(500);
-        const vuelta = JSON.stringify(ganttWeeksData[code].machines) === antes, borrada = !ganttWeeksData['SEM-RG-NUEVA'];
+        const vuelta = JSON.stringify(ganttWeeksData[code].machines) === antes, borrada = !ganttWeeksData[NUEVA];
         { const v = document.getElementById('inoferRecGantt'); if (v) v.remove(); } // que la ventana no tape las pruebas siguientes
         const local = JSON.parse(localStorage.getItem('tablero_inyectoras_gantt_antes_v1') || 'null');
-        return { code, marcada, vuelta, borrada, guardoAntes: !!(local && local.semanas && local.semanas['SEM-RG-NUEVA']) };
-      });
+        return { code, marcada, vuelta, borrada, guardoAntes: !!(local && local.semanas && local.semanas[NUEVA]) };
+      }, 'SEM-RG-NUEVA' + intento);
       if (r.sinSemana || (r.marcada && r.vuelta && r.borrada && r.guardoAntes)) break; }
       ok(!r.sinSemana, 'no había semana con piezas en la nube');
       ok(r.marcada && r.vuelta && r.borrada && r.guardoAntes, 'recuperar: ' + JSON.stringify(r));
@@ -2263,6 +2263,63 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(!r.auto3 && r.suma3 === 0, 'tocó una OP vieja: ' + JSON.stringify(r));
       ok(r.r4 === 'parcial' && !r.gantt4 && r.aviso4 && r.falta4, 'OP que no entra: ' + JSON.stringify(r));
       ok(r.suma5 === undefined || (r.suma5 === 250 && r.r5 === 'puesta'), '+ Nueva orden no la puso en el Gantt: ' + JSON.stringify(r));
+    });
+    await prueba('Plan congelado vs real: foto del lunes, cambios al plan fuera del %, causa del desvío, pantalla e informe (16/12/2026)', async () => {
+      const pedir = ruta => new Promise((res, rej) => http.get(`http://127.0.0.1:${PUERTO_NUBE}` + ruta, r => { let b = ''; r.on('data', c => b += c); r.on('end', () => res(b)); }).on('error', rej));
+      const r = await A.evaluate(async () => {
+        const w = ms => new Promise(res => setTimeout(res, ms));
+        const pad = n => String(n).padStart(2, '0'); const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+        const lun = new Date(); lun.setHours(12, 0, 0, 0); lun.setDate(lun.getDate() - ((lun.getDay() + 6) % 7) - 70); // hace 10 semanas: completa y sin datos de otras pruebas
+        const L = iso(lun); const dia = n => { const d = new Date(lun); d.setDate(d.getDate() + n); return iso(d); };
+        const guardG = JSON.parse(JSON.stringify(ganttWeeksData)), nOrd = productionOrders.length;
+        const P = k => partsCatalog[k].part;
+        const it = (k, q) => ({ part: P(k), desc: 'x', mat: 'alsi', stdRate: 60, dailyQty: q, totalQty: q.reduce((a, b) => a + b, 0) });
+        // la semana pasada puede existir de otras pruebas: se usa una propia con esas fechas
+        Object.keys(ganttWeeksData).forEach(c => { const x = ganttWeeksData[c]; if (x && String(x.startDate).slice(0, 10) >= dia(-1) && String(x.startDate).slice(0, 10) <= dia(6)) delete ganttWeeksData[c]; });
+        ganttWeeksData['SEM-PVR'] = { code: 'SEM-PVR', name: 'PVR', startDate: L, machines: { '200V': { items: [it(0, [0, 100, 100, 100, 0, 0, 0])], aux: {} }, '200N': { items: [it(1, [0, 200, 200, 0, 0, 0, 0])], aux: {} }, '180': { items: [], aux: {} } } };
+        saveGanttWeeks(); await w(2500);
+        const f1 = await inoferCloudPost({ action: 'planFotoTomar', token: inoferAuthToken(), semana: L, motivo: 'prueba' });
+        // después de la foto: se saca la pieza de la 200N (cambio de plan) y se agrega una urgencia en la 180
+        ganttWeeksData['SEM-PVR'].machines['200N'].items = [];
+        ganttWeeksData['SEM-PVR'].machines['180'].items = [it(2, [0, 0, 50, 0, 0, 0, 0])];
+        saveGanttWeeks();
+        const log = (id, f, ok) => ({ id, date: f, startTime: '06:00', endTime: '14:00', okPcs: ok, scrapPcs: 0 });
+        productionOrders.push({ id: 'ORD-PVR-1', ordNumber: '99911', part: P(0), machine: '200V', status: 'En Proceso', qtyTarget: 300, logs: [log('p1', dia(0), 100), log('p2', dia(1), 40)] },
+          { id: 'ORD-PVR-2', ordNumber: '99912', part: P(3), machine: '200V', status: 'En Proceso', qtyTarget: 30, logs: [log('p3', dia(2), 30)] },
+          { id: 'ORD-PVR-3', ordNumber: '99913', part: P(2), machine: '180', status: 'En Proceso', qtyTarget: 50, logs: [log('p4', dia(1), 50)] });
+        saveProductionOrders();
+        let d = null; for (let i = 0; i < 20; i++) { await w(700); d = await inoferCloudPost({ action: 'planVsReal', token: inoferAuthToken(), semana: L }); if (d && d.resultado && d.resultado.totales.real >= 220 && d.resultado.totales.plan1 === 350) break; }
+        const res = d.resultado, fila = k => res.filas.find(f => f.pieza === P(k));
+        const out = { foto: f1.status, conFoto: res.conFoto, plan0: res.totales.plan0, plan1: res.totales.plan1, real: res.totales.real, cumplReal: Math.round(res.cumplReal * 10) / 10, cumplActual: Math.round(res.cumplActual * 10) / 10,
+          mantenido: Math.round(res.cumplMantenido * 10) / 10, sacado: res.totales.sacado, agregado: res.totales.agregado,
+          c0: (fila(0).causas || []).map(c => c.causa), c1: (fila(1).causas || []).map(c => c.causa + '|' + c.det), cambio1: fila(1).cambio, cambio2: fila(2).cambio, p3: fila(3) && fila(3).real, semanas: d.semanasConFoto };
+        // un operario sin permiso de Gantt no puede rehacer la foto
+        const ses = await inoferCloudPost({ action: 'login', usuario: 'operario', clave: 'oper11' });
+        out.oper = (await inoferCloudPost({ action: 'planFotoTomar', token: ses.token, semana: L })).error;
+        // informe semanal de esa semana: trae el bloque del plan congelado
+        const inf = await inoferCloudPost({ action: 'informeSemanal', token: inoferAuthToken(), semana: L, tipo: 'prod' });
+        out.informe = /Plan congelado del lunes contra lo real/.test(inf.html || '') && /Plan congelado del lunes: 20%/.test(inf.texto || '');
+        // pantalla
+        inoferPlanReal.abrir(L); for (let i = 0; i < 40 && !document.querySelector('#inoferPlanReal table'); i++) await w(150);
+        const v = document.getElementById('inoferPlanReal'); out.pantalla = v ? v.innerText : '';
+        v && v.remove();
+        productionOrders.splice(nOrd); Object.keys(ganttWeeksData).forEach(k => { if (!guardG[k]) delete ganttWeeksData[k]; }); Object.keys(guardG).forEach(k => { ganttWeeksData[k] = guardG[k]; });
+        saveGanttWeeks(); saveProductionOrders();
+        return out;
+      });
+      ok(r.foto === 'ok' && r.conFoto && r.semanas.length >= 1, 'no guardó la foto: ' + JSON.stringify(r));
+      ok(r.plan0 === 700 && r.plan1 === 350 && r.real === 220, 'totales: ' + JSON.stringify(r));
+      ok(r.cumplReal === 20 && r.cumplActual === 54.3 && r.mantenido === 46.7, 'cumplimientos (real 140/700, contra hoy 190/350, mantenido 140/300): ' + JSON.stringify(r));
+      ok(r.sacado === 400 && r.agregado === 50 && r.cambio1 === 'sacado' && r.cambio2 === 'agregado', 'cambios al plan: ' + JSON.stringify(r));
+      ok(r.c0[0] === 'Se hizo otra pieza en la máquina' && /^Se sacó del plan\|/.test(r.c1[0]) && r.p3 === 30, 'causas: ' + JSON.stringify(r));
+      ok(r.oper === 'permiso', 'un operario pudo rehacer la foto: ' + r.oper);
+      ok(r.informe, 'el informe semanal no trae el plan congelado');
+      const chk = { cumpl: /Cumplimiento real/i.test(r.pantalla), pct: /20\s?%/.test(r.pantalla), otra: /Se hizo otra pieza/.test(r.pantalla), agregada: /agregada/.test(r.pantalla) };
+      ok(chk.cumpl && chk.pct && chk.otra && chk.agregada, 'pantalla: ' + JSON.stringify(chk) + ' ' + r.pantalla.replace(/\s+/g, ' ').slice(0, 1500));
+      // foto automática: corre sin errores (si la semana en curso tiene plan, la saca)
+      await pedir('/__run?f=' + encodeURIComponent("(function(){ try { inoferServidor_().fotoPlanRevisar_(true); PropertiesService.getScriptProperties().deleteProperty('PF_ERR'); } catch (e) { PropertiesService.getScriptProperties().setProperty('PF_ERR', String(e && e.message || e)); } })"));
+      const pf = JSON.parse(await pedir('/__state')); const pfErr = pf.props ? pf.props.PF_ERR : undefined;
+      ok(!pfErr, 'la foto automática falló: ' + pfErr);
     });
     await prueba('Errores atrapados en silencio (catch) del guardado, Gantt y órdenes llegan al registro sin llenarlo (16/12/2026)', async () => {
       const pedir = ruta => new Promise((res, rej) => http.get(`http://127.0.0.1:${PUERTO_NUBE}` + ruta, r => { let b = ''; r.on('data', c => b += c); r.on('end', () => res(b)); }).on('error', rej));

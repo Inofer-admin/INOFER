@@ -745,6 +745,7 @@ function doGetInterno_(e) {
     const u = usuarioDeToken(p.token);
     if (!u) return respuesta({ status: 'error', error: 'auth', authRequired: true });
     revisarAvisosPush_(false);
+    try { fotoPlanRevisar_(false); } catch (e) { try { registrarErrorServidor_(e, { parameter: { action: 'foto del plan' } }, 'GET'); } catch (x) { } }
     return respuesta({ status: 'ok', auth: publico(u), versiones: versiones_() });
   }
   if (p.action === 'json') {
@@ -1654,6 +1655,225 @@ function datosSemana_(mods, registros, lunes) {
   R.roturasAbiertas = (mant.roturas || []).filter(function (x) { return x && x.estado !== 'resuelta'; });
   return R;
 }
+// ===== Plan congelado vs real (16/12/2026) =====
+// El Gantt se reescribe durante la semana (cierre manual y rotura sacan lo que falta, ⚖️ reparte, urgencias), así que
+// comparar lo producido contra el Gantt ACTUAL infla el cumplimiento. Ahora el lunes a las 6 (Argentina) se guarda una
+// FOTO del plan de la semana (hoja BD_Plan_Foto) y se compara contra ella:
+// - cumplimiento real = Σ min(producido, plan congelado) / Σ plan congelado (por pieza y máquina, hasta hoy)
+// - lo agregado después (urgencias) queda FUERA del %; lo sacado del plan se muestra aparte ("cambié el plan" ≠ "no cumplí")
+// - causa del desvío por pieza: se sacó del plan, máquina fuera de servicio, turnos sin cargar, se hizo otra pieza,
+//   paradas (por causa de fundición), scrap y rechazos, ritmo.
+const PLAN_FOTO_HOJA = 'BD_Plan_Foto', PLAN_FOTO_HORA = 6, PLAN_FOTO_SEMANAS = 60;
+function kPieza_(p) { return String(p || '').toUpperCase().replace(/\s+/g, '').replace(/\/1$/, ''); }
+function diasEntre_(a, b) { const x = a.split('-').map(Number), y = b.split('-').map(Number); return Math.round((Date.UTC(y[0], y[1] - 1, y[2]) - Date.UTC(x[0], x[1] - 1, x[2])) / 864e5); }
+/** Lo programado en el Gantt para la semana del lunes dado: { 'PIEZA|MAQ': { pieza, maq, d: [lun..dom] } }. */
+function planSemana_(gantt, lunes) {
+  const dom = sumarDias_(lunes, 6), out = {};
+  Object.keys(gantt || {}).forEach(function (code) {
+    const w = gantt[code]; if (!w || !w.startDate || !/^\d{4}-\d{2}-\d{2}/.test(String(w.startDate))) return;
+    const sd = String(w.startDate).slice(0, 10);
+    const p = sd.split('-').map(Number); const dow = new Date(Date.UTC(p[0], p[1] - 1, p[2], 12)).getUTCDay();
+    Object.keys(w.machines || {}).forEach(function (m) {
+      ((w.machines[m] || {}).items || []).forEach(function (it) {
+        if (!it || it.isSharedCompanion) return;
+        (it.dailyQty || []).forEach(function (q, d) {
+          q = num_(q); if (!q) return;
+          const f = sumarDias_(sd, d - dow); if (f < lunes || f > dom) return;
+          const k = kPieza_(it.part) + '|' + maqId_(m);
+          const x = out[k] || (out[k] = { pieza: it.part, maq: maqId_(m), d: [0, 0, 0, 0, 0, 0, 0] });
+          x.d[diasEntre_(lunes, f)] += q;
+        });
+      });
+    });
+  });
+  return out;
+}
+function hojaPlanFoto_() {
+  const ss = getSs();
+  let sh = ss.getSheetByName(PLAN_FOTO_HOJA);
+  if (!sh) { sh = ss.insertSheet(PLAN_FOTO_HOJA); sh.getRange(1, 1, 1, 5).setValues([['semana', 'fecha', 'por', 'como', 'plan (json, sigue en las columnas de la derecha)']]); try { sh.setFrozenRows(1); } catch (e) { } }
+  return sh;
+}
+function leerFotosPlan_() {
+  const sh = hojaPlanFoto_(); const n = sh.getLastRow(); if (n < 2) return {};
+  const ancho = Math.max(5, sh.getLastColumn());
+  const v = sh.getRange(2, 1, n - 1, ancho).getValues(); const out = {};
+  v.forEach(function (r, i) {
+    const l = String(r[0] || '').replace(/^sem /, ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(l)) return;
+    const plan = jsonSeguro_(r.slice(4).map(function (x) { return x == null ? '' : String(x); }).join(''), null); if (!plan) return;
+    const at = r[1] instanceof Date ? r[1].toISOString() : String(r[1] || '');
+    out[l] = { fila: i + 2, lunes: l, at: at, por: String(r[2] || ''), como: String(r[3] || ''), plan: plan };
+  });
+  return out;
+}
+function guardarFotoPlan_(lunes, plan, por, como) {
+  const sh = hojaPlanFoto_(); const fotos = leerFotosPlan_();
+  const partes = partesTexto_(JSON.stringify(plan));
+  const ancho = Math.max(sh.getLastColumn(), 4 + partes.length);
+  const fila = rellenar_(['sem ' + lunes, new Date().toISOString(), errTxt_(por, 80), errTxt_(como, 120)].concat(partes), ancho);
+  if (fotos[lunes]) sh.getRange(fotos[lunes].fila, 1, 1, ancho).setValues([fila]);
+  else sh.appendRow(fila);
+  // como mucho PLAN_FOTO_SEMANAS fotos: se borran las más viejas
+  const todas = Object.keys(leerFotosPlan_()).sort();
+  if (todas.length > PLAN_FOTO_SEMANAS) {
+    const f2 = leerFotosPlan_(); todas.slice(0, todas.length - PLAN_FOTO_SEMANAS).map(function (l) { return f2[l].fila; }).sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
+  }
+  try { CacheService.getScriptCache().put('planfoto_ok_' + lunes, '1', 6 * 3600); } catch (e) { }
+}
+/** Saca la foto de la semana en curso si ya son las 6 del lunes (o más tarde en la semana) y todavía no hay. */
+function fotoPlanRevisar_(forzar) {
+  const cache = CacheService.getScriptCache();
+  if (!forzar && cache.get('planfoto_chk')) return null;
+  try { cache.put('planfoto_chk', '1', 600); } catch (e) { }
+  const ahora = new Date();
+  const hoy = Utilities.formatDate(ahora, ZONA_INFORME, 'yyyy-MM-dd'), hora = Number(Utilities.formatDate(ahora, ZONA_INFORME, 'H'));
+  const lunes = lunesDe_(hoy);
+  if (hoy === lunes && hora < PLAN_FOTO_HORA) return null;
+  if (cache.get('planfoto_ok_' + lunes)) return null;
+  if (leerFotosPlan_()[lunes]) { try { cache.put('planfoto_ok_' + lunes, '1', 6 * 3600); } catch (e) { } return null; }
+  const plan = planSemana_((obtenerEstadoModulos() || {}).gantt, lunes);
+  if (!Object.keys(plan).length) return null; // nada programado todavía: se vuelve a intentar en 10 min
+  const tarde = hoy !== lunes;
+  guardarFotoPlan_(lunes, plan, 'automática', tarde ? 'automática, tarde (el lunes nadie abrió la app)' : 'automática (lunes desde las ' + PLAN_FOTO_HORA + ' h)');
+  return lunes;
+}
+/** Compara la foto (o, sin foto, el Gantt actual) contra lo producido en las órdenes. hoyIso limita "hasta hoy". */
+function planVsReal_(mods, lunes, foto, hoyIso) {
+  const dom = sumarDias_(lunes, 6);
+  const corte = hoyIso < lunes ? -1 : (hoyIso > dom ? 6 : diasEntre_(lunes, hoyIso)); // último día que cuenta
+  const actual = planSemana_(mods.gantt, lunes);
+  const P0 = foto ? foto.plan : actual;
+  const ceros = function () { return [0, 0, 0, 0, 0, 0, 0]; };
+  const catalogo = {}; (mods.catalog || []).forEach(function (c) { if (c && c.part) catalogo[kPieza_(c.part)] = c; });
+  const real = {}, turnosMaqDia = {}, piezasMaqDia = {}, ordenesDe = {};
+  (mods.orders || []).forEach(function (o) {
+    if (!o || DEMO_ORD_SRV[o.id]) return;
+    const m = maqId_(o.machine), k = kPieza_(o.part) + '|' + m;
+    (ordenesDe[k] = ordenesDe[k] || []).push(o);
+    (o.logs || []).forEach(function (l) {
+      const f = String(l.date || ''); if (f < lunes || f > dom) return;
+      const i = diasEntre_(lunes, f);
+      const x = real[k] || (real[k] = { pieza: o.part, maq: m, d: ceros(), sc: 0, grp: {}, uph: 0 });
+      x.d[i] += okLog_(o, l); x.sc += scrapLog_(o, l);
+      x.uph = x.uph || num_(o.unitsPerHour) || num_((catalogo[kPieza_(o.part)] || {}).unitsPerHour);
+      const ps = (l.paradas && l.paradas.length) ? l.paradas : (l.stopCode ? [{ codigo: l.stopCode, min: l.stopMinutes }] : []);
+      ps.forEach(function (p) { const g = GRUPO_COD_SRV[parseInt(String(p.codigo || ''), 10)] || 'sin_causa'; x.grp[g] = (x.grp[g] || 0) + num_(p.min) / 60; });
+      turnosMaqDia[m + '|' + i] = (turnosMaqDia[m + '|' + i] || 0) + 1;
+      (piezasMaqDia[m + '|' + i] = piezasMaqDia[m + '|' + i] || {})[kPieza_(o.part)] = 1;
+    });
+  });
+  const setup = (mods.setup && mods.setup.maquinas) || {};
+  const fueraDia = function (m, i) {
+    const s = setup[m]; if (!s || s.activa !== false) return false;
+    const f = sumarDias_(lunes, i); return (!s.desde || f >= s.desde) && (!s.hasta || f <= s.hasta);
+  };
+  const hasta = function (arr) { let s = 0; for (let i = 0; i <= corte; i++) s += num_(arr[i]); return s; };
+  const nombreGrupo = function (g) { return (IDEAS_ACCION[g] && IDEAS_ACCION[g].nombre) || (g === 'sin_causa' ? 'Paradas sin causa cargada' : g); };
+  const claves = {}; [P0, actual, real].forEach(function (o) { Object.keys(o || {}).forEach(function (k) { claves[k] = 1; }); });
+  const T = { plan0: 0, plan1: 0, real: 0, dentro0: 0, dentro1: 0, agregado: 0, sacado: 0, faltaPorCambio: 0, fueraPlan: 0, plan0Semana: 0 };
+  const filas = Object.keys(claves).map(function (k) {
+    const a = (P0[k] || {}).d || ceros(), b = (actual[k] || {}).d || ceros(), rr = real[k] || { d: ceros(), sc: 0, grp: {}, uph: 0 };
+    const info = P0[k] || actual[k] || rr;
+    const p0 = hasta(a), p1 = hasta(b), re = hasta(rr.d);
+    const f = { clave: k, pieza: info.pieza, maq: info.maq, p0: p0, p1: p1, real: re, p0Semana: a.reduce(function (s, x) { return s + num_(x); }, 0), p1Semana: b.reduce(function (s, x) { return s + num_(x); }, 0), dias: { p0: a, p1: b, r: rr.d } };
+    f.pct = p0 ? Math.min(re, p0) / p0 * 100 : null;
+    f.cambio = p0 && p1 < p0 ? (p1 ? 'reducido' : 'sacado') : (!p0 && p1 ? 'agregado' : (p0 && p1 > p0 ? 'aumentado' : ''));
+    T.plan0 += p0; T.plan1 += p1; T.real += re; T.dentro0 += Math.min(re, p0); T.dentro1 += Math.min(re, p1); T.plan0Semana += f.p0Semana;
+    T.agregado += Math.max(0, p1 - p0); T.sacado += Math.max(0, p0 - p1); T.fueraPlan += Math.max(0, re - p0);
+    // causas del faltante
+    const falta = Math.max(0, p0 - Math.min(re, p0));
+    if (falta > 0 && (!p0 || f.pct < 95)) {
+      const C = []; const ords = ordenesDe[k] || [];
+      const cambio = Math.min(falta, Math.max(0, p0 - p1));
+      if (cambio) {
+        let det = 'se cambió en el Gantt';
+        const cm = ords.filter(function (o) { return o.cierreManual; })[0]; const ro = ords.filter(function (o) { return o.rotura || (o.roturasHist || []).length; })[0];
+        if (cm) det = 'OP ' + (cm.ordNumber || '') + ' terminada antes' + (cm.cierreManual.motivo ? ': ' + cm.cierreManual.motivo : '');
+        else if (ro) det = 'rotura de molde' + (ro.rotura && ro.rotura.motivo ? ': ' + ro.rotura.motivo : '');
+        C.push({ causa: 'Se sacó del plan', det: det, pz: cambio, cambioPlan: true });
+        T.faltaPorCambio += cambio;
+      }
+      let fuera = 0, sinCargar = 0, otra = 0;
+      for (let i = 0; i <= corte; i++) {
+        if (!num_(a[i])) continue;
+        const pasado = sumarDias_(lunes, i) < hoyIso;
+        if (fueraDia(info.maq, i)) fuera += num_(a[i]);
+        else if (!turnosMaqDia[info.maq + '|' + i]) { if (pasado) sinCargar += num_(a[i]); }
+        else if (!(piezasMaqDia[info.maq + '|' + i] || {})[kPieza_(info.pieza)]) otra += num_(a[i]);
+      }
+      if (fuera) C.push({ causa: 'Máquina fuera de servicio', det: '', pz: fuera });
+      if (sinCargar) C.push({ causa: 'Turnos sin cargar', det: 'días programados sin ningún turno cargado en la ' + info.maq, pz: sinCargar });
+      if (otra) C.push({ causa: 'Se hizo otra pieza en la máquina', det: 'días programados en que la ' + info.maq + ' trabajó otras piezas', pz: otra });
+      const uph = rr.uph || num_((catalogo[kPieza_(info.pieza)] || {}).unitsPerHour) || num_((catalogo[kPieza_(info.pieza)] || {}).stdRate);
+      Object.keys(rr.grp).forEach(function (g) { const h = rr.grp[g]; if (h >= 0.25) C.push({ causa: 'Paradas: ' + nombreGrupo(g), det: (Math.round(h * 10) / 10) + ' h', pz: uph ? Math.round(h * uph) : 0, h: h }); });
+      if (rr.sc) C.push({ causa: 'Scrap y rechazos', det: '', pz: rr.sc });
+      const explicado = C.reduce(function (s, c) { return s + (c.pz || 0); }, 0);
+      if (re > 0 && explicado < falta * 0.5) C.push({ causa: 'Ritmo por debajo de lo programado', det: 'con la pieza en máquina se hizo menos de lo previsto', pz: falta - explicado });
+      if (!C.length) C.push({ causa: corte < 0 ? 'Todavía no empezó' : 'Sin producción cargada', det: '', pz: falta });
+      C.sort(function (x, y) { return (y.pz || 0) - (x.pz || 0) || (y.h || 0) - (x.h || 0); });
+      f.falta = falta; f.causas = C.slice(0, 3);
+    }
+    return f;
+  }).filter(function (f) { return f.p0Semana || f.p1Semana || f.real; });
+  filas.sort(function (x, y) { return (y.falta || 0) - (x.falta || 0) || String(x.maq).localeCompare(String(y.maq)); });
+  // grilla por máquina y día: plan congelado, plan actual y producido (todas las piezas)
+  const maquinas = {};
+  filas.forEach(function (f) {
+    const g = maquinas[f.maq] || (maquinas[f.maq] = { p0: ceros(), p1: ceros(), r: ceros() });
+    for (let i = 0; i < 7; i++) { g.p0[i] += num_(f.dias.p0[i]); g.p1[i] += num_(f.dias.p1[i]); g.r[i] += num_(f.dias.r[i]); }
+  });
+  const mantenido = T.plan0 - T.faltaPorCambio;
+  return {
+    lunes: lunes, domingo: dom, corte: corte, hoy: hoyIso, conFoto: !!foto,
+    foto: foto ? { at: foto.at, por: foto.por, como: foto.como } : null,
+    totales: T,
+    cumplReal: T.plan0 ? T.dentro0 / T.plan0 * 100 : null,          // contra el plan congelado
+    cumplActual: T.plan1 ? T.dentro1 / T.plan1 * 100 : null,        // contra el Gantt de hoy (lo de antes)
+    cumplMantenido: mantenido > 0 ? Math.min(100, T.dentro0 / mantenido * 100) : null, // de lo que NO se sacó del plan
+    filas: filas, maquinas: maquinas
+  };
+}
+function accionPlanVsReal_(u, body) {
+  if (['planVsReal', 'planFotoTomar'].indexOf(body.action) === -1) return null;
+  if (!(u.rol === 'admin' || puedeArea_(u, 'gantt|ordenes|partes', 'view'))) return { status: 'error', error: 'permiso', area: 'gantt' };
+  const hoy = Utilities.formatDate(new Date(), ZONA_INFORME, 'yyyy-MM-dd');
+  const lunes = /^\d{4}-\d{2}-\d{2}$/.test(String(body.semana || '')) ? lunesDe_(String(body.semana)) : lunesDe_(hoy);
+  if (body.action === 'planFotoTomar') {
+    if (!(u.rol === 'admin' || puedeArea_(u, 'gantt', 'edit'))) return { status: 'error', error: 'permiso', area: 'gantt' };
+    const plan = planSemana_((obtenerEstadoModulos() || {}).gantt, lunes);
+    if (!Object.keys(plan).length) return { status: 'error', error: 'Esa semana no tiene nada programado en el Gantt.' };
+    guardarFotoPlan_(lunes, plan, u.nombre || u.usuario, 'a mano' + (body.motivo ? ': ' + String(body.motivo).slice(0, 100) : ''));
+    try { auditar_(u, 'tomó', 'plan congelado', ['Foto del plan de la semana del ' + lunes + (body.motivo ? ' (' + body.motivo + ')' : '')]); } catch (e) { }
+  } else { try { fotoPlanRevisar_(false); } catch (e) { } }
+  const mods = obtenerEstadoModulos();
+  try { const arch = leerArchivo_(true).map(function (x) { return x.o; }).filter(function (o) { return o; }); if (arch.length) mods.orders = (mods.orders || []).concat(arch); } catch (e) { }
+  const fotos = leerFotosPlan_();
+  return { status: 'ok', semanasConFoto: Object.keys(fotos).sort().reverse(), resultado: planVsReal_(mods, lunes, fotos[lunes] || null, hoy) };
+}
+
+/** Bloque del informe: cumplimiento contra el plan congelado del lunes (16/12/2026). */
+function htmlPlanFoto_(pv) {
+  const H = hInf_(), n0 = H.n0, n1 = H.n1, T = pv.totales;
+  if (!T.plan0) return '';
+  const col = function (v) { return v == null ? '#0f172a' : (v >= 90 ? '#047857' : (v >= 75 ? '#b45309' : '#b91c1c')); };
+  let c = H.titulo('Plan congelado del lunes contra lo real', 'foto ' + H.e(pv.foto ? fechaCortaIso_(pv.foto.at) : ''));
+  c += '<tr><td style="padding:0 28px"><table role="presentation" style="width:100%;border-collapse:collapse;font-size:13px"><tr>' +
+    '<td style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;text-align:center"><div style="font-size:11px;color:#475569">CUMPLIMIENTO REAL</div><div style="font-size:22px;font-weight:800;color:' + col(pv.cumplReal) + '">' + n1(pv.cumplReal) + '%</div><div style="font-size:11px;color:#64748b">' + n0(T.dentro0) + ' de ' + n0(T.plan0) + ' piezas del plan congelado</div></td>' +
+    '<td style="padding:8px;border:1px solid #e2e8f0;text-align:center"><div style="font-size:11px;color:#475569">CONTRA EL GANTT DE HOY</div><div style="font-size:22px;font-weight:800;color:#475569">' + n1(pv.cumplActual) + '%</div><div style="font-size:11px;color:#64748b">lo que se medía antes</div></td>' +
+    '<td style="padding:8px;border:1px solid #e2e8f0;text-align:center"><div style="font-size:11px;color:#475569">CAMBIOS AL PLAN</div><div style="font-size:15px;font-weight:800;color:#0f172a">−' + n0(T.sacado) + ' / +' + n0(T.agregado) + '</div><div style="font-size:11px;color:#64748b">sacadas / agregadas (fuera del %)</div></td></tr></table></td></tr>';
+  const peores = pv.filas.filter(function (f) { return f.falta > 0 && f.causas && f.causas.length; }).slice(0, 6);
+  if (peores.length) {
+    c += '<tr><td style="padding:8px 28px 0"><table role="presentation" style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:#475569;text-align:left"><th style="padding:4px">Pieza</th><th style="padding:4px">Máq.</th><th style="padding:4px;text-align:right">Plan</th><th style="padding:4px;text-align:right">Real</th><th style="padding:4px">Causa principal</th></tr>' +
+      peores.map(function (f) { const k = f.causas[0]; return '<tr style="border-top:1px solid #e2e8f0"><td style="padding:4px">' + H.e(f.pieza) + '</td><td style="padding:4px">' + H.e(f.maq) + '</td><td style="padding:4px;text-align:right">' + n0(f.p0) + '</td><td style="padding:4px;text-align:right">' + n0(f.real) + '</td><td style="padding:4px">' + H.e(k.causa) + (k.det ? ' <span style="color:#64748b">(' + H.e(k.det) + ')</span>' : '') + '</td></tr>'; }).join('') + '</table></td></tr>';
+  }
+  return c;
+}
+function fechaCortaIso_(iso) { try { return Utilities.formatDate(new Date(iso), ZONA_INFORME, 'dd/MM HH:mm'); } catch (e) { return ''; } }
+function textoPlanFoto_(pv) {
+  if (!pv || !pv.totales || !pv.totales.plan0) return '';
+  return '📸 Plan congelado del lunes: ' + (Math.round(pv.cumplReal * 10) / 10) + '% cumplido (contra el Gantt de hoy: ' + (Math.round((pv.cumplActual || 0) * 10) / 10) + '%). Sacadas del plan: ' + Math.round(pv.totales.sacado) + ' · agregadas: ' + Math.round(pv.totales.agregado) + '\n';
+}
+
 // ===== Informes por mail (11/11/2026): tres informes separados, cada uno con sus mails, día y hora =====
 // prod = producción (piezas, plan, máquinas, paradas, material por pieza) · mant = mantenimiento · ord = órdenes de producción
 const INF_TIPOS = { prod: { nombre: 'producción', titulo: 'Informe semanal de producción', color: '#0f172a', acento: '#67e8f9', boton: '#22d3ee', botonTxt: '#083344', ir: '' },
@@ -1937,6 +2157,7 @@ function htmlInforme_(R, P, verPrecios, extra) {
   // --- acciones de mejora (10/12/2026)
   if (extra.ideas) c += htmlIdeas_(extra.ideas, extra.seguimiento);
   // --- cumplimiento del plan
+  if (extra.planFoto) c += htmlPlanFoto_(extra.planFoto);
   c += H.titulo('Cumplimiento del plan', R.programado ? 'programado ' + n0(R.programado) + ' · producido ' + n0(R.ok) + ' · <b>' + n1(cumpl) + '%</b>' : '');
   const conPlan = plan.filter(function (x) { return x.prog; }).sort(function (a, b) { return a.c - b.c; });
   const fueraPlan = plan.filter(function (x) { return !x.prog && x.ok; });
@@ -2128,8 +2349,11 @@ function armarInforme_(u, lunes, tipo, conIdeas) {
       extra.seguimiento = seguimientoIdeas_((prev.dato ? [prev.dato] : []).concat(prev.ideas || []), R);
     } catch (e) { try { registrarErrorServidor_(e, { parameter: { action: 'informe: ideas de mejora' } }, 'INFORME'); } catch (e2) {} }
   }
+  if (tipo === 'prod') {
+    try { const f = leerFotosPlan_()[lunes]; if (f) extra.planFoto = planVsReal_(mods, lunes, f, Utilities.formatDate(new Date(), ZONA_INFORME, 'yyyy-MM-dd')); } catch (e) { try { registrarErrorServidor_(e, { parameter: { action: 'informe: plan congelado' } }, 'INFORME'); } catch (e2) {} }
+  }
   const html = tipo === 'mant' ? htmlMant_(R, extra) : (tipo === 'ord' ? htmlOrd_(R, extra) : htmlInforme_(R, P, verPrecios, extra));
-  const texto = tipo === 'mant' ? textoMant_(R, extra) : (tipo === 'ord' ? textoOrd_(R) : textoInforme_(R, P, verPrecios) + textoIdeas_(extra.ideas));
+  const texto = tipo === 'mant' ? textoMant_(R, extra) : (tipo === 'ord' ? textoOrd_(R) : textoInforme_(R, P, verPrecios) + textoPlanFoto_(extra.planFoto) + textoIdeas_(extra.ideas));
   return { status: 'ok', semana: lunes, tipo: tipo, html: html, texto: texto, resumen: { ok: R.ok, scrapPct: R.scrapPct, util: R.util, facturado: verPrecios ? R.facturado : null, programado: R.programado } };
 }
 function accionInforme(u, body) {
@@ -2256,7 +2480,7 @@ function infoTiposInforme_(p) {
 function enviarInformeSemanal(forzar, opc) {
   opc = opc || {};
   if (!opc.manual) ajustarDisparadores_();
-  if (!opc.manual) { try { archivoAutomatico_(); } catch (e) {} try { revisarAvisosPush_(true); } catch (e) {} }
+  if (!opc.manual) { try { archivoAutomatico_(); } catch (e) {} try { revisarAvisosPush_(true); } catch (e) {} try { fotoPlanRevisar_(false); } catch (e) {} }
   // a mano (o "forzar"): un solo informe; el disparador: revisa los tres y manda los que tocan
   if (forzar) return enviarInformeTipo_(INF_TIPOS[opc.tipo] ? opc.tipo : 'prod', true, opc);
   // cada informe por separado: si uno falla, los otros salen igual
@@ -3342,6 +3566,8 @@ function doPostInterno_(e) {
   if (err) return respuesta(err);
   const can = accionCanalAdmin_(u, body);
   if (can) return respuesta(can);
+  const pvr = accionPlanVsReal_(u, body);
+  if (pvr) return respuesta(pvr);
   const ia = accionIA(u, body);
   if (ia) return respuesta(ia);
   const msg = accionMensajeria(u, body);
