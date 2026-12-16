@@ -2166,6 +2166,50 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(r.sinHtml && !/Acciones de mejora/.test(r.sinHtml), 'sin pedirlas (botón 💡 en NO o envío automático en prueba) no deberían aparecer');
       ok(/Acciones de mejora/.test(r.texto) && /Cambio de molde en la 200V/.test(r.texto), 'el resumen de texto no trae las acciones');
     });
+    await prueba('Gantt: programado contra lo real de las órdenes, día por día, sin tocar lo programado (16/12/2026)', async () => {
+      const r = await A.evaluate(async () => {
+        const w = ms => new Promise(res => setTimeout(res, ms));
+        const pad = n => String(n).padStart(2, '0'); const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+        const guardG = JSON.parse(JSON.stringify(ganttWeeksData)), activa = activeGanttWeekCode;
+        // la semana pasada: todos sus días ya terminaron
+        const lun = new Date(); lun.setHours(12, 0, 0, 0); lun.setDate(lun.getDate() - ((lun.getDay() + 6) % 7) - 7);
+        const dia = n => { const d = new Date(lun); d.setDate(d.getDate() + n - 1); return iso(d); };
+        const p1 = partsCatalog[0].part, p2 = partsCatalog[1].part;
+        const prog = [0, 100, 100, 100, 0, 0, 0];
+        ganttWeeksData['SEM-REAL'] = { code: 'SEM-REAL', name: 'Real', startDate: iso(lun), machines: { '200V': { items: [{ part: p1, desc: 'x', mat: 'alsi', stdRate: 60, dailyQty: prog.slice(), totalQty: 300 }], aux: {} }, '200N': { items: [], aux: {} }, '180': { items: [], aux: {} } } };
+        const log = (id, f, ok) => ({ id, date: f, startTime: '06:00', endTime: '14:00', okPcs: ok, scrapPcs: 2 });
+        const ord = { id: 'ORD-REAL-1', ordNumber: '99901', part: p1, machine: '200V', status: 'En Proceso', logs: [log('l1', dia(1), 100), log('l2', dia(2), 40), log('l3', dia(4), 50)] };
+        const ord2 = { id: 'ORD-REAL-2', ordNumber: '99902', part: p2, machine: '200V', status: 'En Proceso', logs: [log('l4', dia(3), 70)] };
+        productionOrders.push(ord, ord2);
+        switchTab('gantt'); activeGanttWeekCode = 'SEM-REAL'; renderGanttView(); await w(400);
+        const celda = d => { const i = document.querySelector(`.gantt-item-qty-input[data-mach="200V"][data-item-idx="0"][data-day="${d}"]`); const m = i && i.parentElement.querySelector('.inofer-real'); return m ? m.textContent : ''; };
+        const tr = document.querySelector('.gantt-item-qty-input[data-mach="200V"][data-item-idx="0"][data-day="1"]').closest('tr');
+        const out = { lun: celda(1), mar: celda(2), mie: celda(3), jue: celda(4), vie: celda(5),
+          tot: (tr.querySelector('.inofer-real-tot') || {}).textContent || '',
+          fuera: (document.querySelector('.inofer-real-fuera') || {}).textContent || '',
+          valor: document.querySelector('.gantt-item-qty-input[data-mach="200V"][data-item-idx="0"][data-day="2"]').value };
+        // un supervisor corrige un turno → se vuelve a pintar y lo programado sigue igual
+        ord.logs[2].okPcs = 120; ord.logs.push(log('l5', dia(3), 90));
+        inoferRealGantt.indice(true); inoferRealGantt.pintarTodo(false);
+        out.mie2 = celda(3); out.jue2 = celda(4);
+        out.prog = ganttWeeksData['SEM-REAL'].machines['200V'].items[0].dailyQty.join(',');
+        out.total = ganttWeeksData['SEM-REAL'].machines['200V'].items[0].totalQty;
+        // tocar un número redibuja la tarjeta y la marca vuelve
+        const inp = document.querySelector('.gantt-item-qty-input[data-mach="200V"][data-item-idx="0"][data-day="5"]');
+        inp.value = '30'; inp.dispatchEvent(new Event('change', { bubbles: true })); await w(400);
+        out.lun3 = celda(1);
+        productionOrders.splice(productionOrders.indexOf(ord), 1); productionOrders.splice(productionOrders.indexOf(ord2), 1);
+        Object.keys(ganttWeeksData).forEach(k => { if (!guardG[k]) delete ganttWeeksData[k]; }); activeGanttWeekCode = activa; renderGanttView(); saveGanttWeeks();
+        return out;
+      });
+      ok(r.lun === 'real 100' && r.mar === 'real 40' && r.mie === 'real 0', 'marcas de los días programados: ' + JSON.stringify(r));
+      ok(r.jue === '+50 sin plan' && r.vie === '', 'día sin plan / sin nada: ' + JSON.stringify(r));
+      ok(r.tot === 'real 190 · 63 %', 'total de la fila: ' + r.tot);
+      ok(r.fuera.includes('70 pz'), 'falta lo producido fuera del plan: ' + r.fuera);
+      ok(r.valor === '100' && r.prog === '0,100,100,100,0,0,0' && r.total === 300, 'cambió lo programado: ' + JSON.stringify(r));
+      ok(r.mie2 === 'real 90' && r.jue2 === '+120 sin plan', 'no se actualizó al corregir/cargar turnos: ' + JSON.stringify(r));
+      ok(r.lun3 === 'real 100', 'al redibujar la máquina se perdió la marca: ' + r.lun3);
+    });
     await prueba('Sin errores en la consola', async () => { ok(!A._errs.length && !(B && B._errs.length), 'errores: ' + A._errs.concat(B ? B._errs : []).slice(0, 3).join(' | ')); });
   } finally {
     await b.close(); w.close(); srv.kill();

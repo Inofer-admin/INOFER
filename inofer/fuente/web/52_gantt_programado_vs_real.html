@@ -1,0 +1,161 @@
+  <script>
+    // ===== Gantt: lo programado contra lo real, día por día (16/12/2026, pedido del usuario) =====
+    // "Cuando un supervisor haga la carga de la orden de producción, que se vaya viendo en el Gantt lo que se programó
+    // contra lo real, SIN modificar la cantidad a inyectar."
+    // - Lo programado (item.dailyQty) NO se toca nunca acá: solo se agrega una marca debajo de cada número.
+    // - Lo real = piezas buenas de los turnos cargados en las órdenes (o.logs, inoferOkLog) de esa pieza, en esa máquina,
+    //   ese día (l.date). Pieza comparada sin "/1" ni espacios (igual que Falta programar).
+    // - Días pasados: verde ≥ 95 %, ámbar si se hizo algo, rojo si no se hizo nada. Hoy: "hoy N" (en curso). Futuro: nada.
+    // - Total de la fila: real hasta hoy contra lo programado hasta hoy (%).
+    // - Tarjeta de la máquina: lo producido esta semana de piezas que NO estaban programadas en esa máquina.
+    // - Se pinta al dibujar el Gantt y, con el Gantt a la vista, cada 5 s; solo se tocan las máquinas que se redibujaron o cuyo real cambió.
+    (function () {
+      const $ = id => document.getElementById(id);
+      const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const pad = n => String(n).padStart(2, '0');
+      const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+      const K = p => String(p || '').trim().toUpperCase().replace(/\s+/g, '').replace(/\/1$/, '');
+      const n0 = v => Math.round(Number(v) || 0).toLocaleString('es-AR');
+      const ordenes = () => (typeof productionOrders !== 'undefined' && Array.isArray(productionOrders) ? productionOrders : []);
+      const maqDe = o => (window.inoferCargaRapida && inoferCargaRapida.maqDeOrden) ? inoferCargaRapida.maqDeOrden(o) : '';
+      const esDemo = o => !!(window.inoferEsDemo && inoferEsDemo({ fromOrder: true, ordId: o.id }));
+      const okLog = (o, l) => typeof inoferOkLog === 'function' ? inoferOkLog(o, l) : (Number(l && l.okPcs) || 0);
+      const scLog = (o, l) => typeof inoferScrapLog === 'function' ? inoferScrapLog(o, l) : (Number(l && l.scrapPcs) || 0);
+      const semana = () => (typeof getActiveGanttWeek === 'function' ? getActiveGanttWeek() : null);
+      const fechaDia = (w, d) => (typeof inoferFechaDia === 'function' ? inoferFechaDia(w, d) : '');
+      const COL = {
+        ok: ['rgba(16,185,129,.16)', '#10b981'], medio: ['rgba(245,158,11,.18)', '#d97706'],
+        nada: ['rgba(244,63,94,.15)', '#f43f5e'], hoy: ['rgba(59,130,246,.15)', '#3b82f6'], fuera: ['rgba(139,92,246,.16)', '#8b5cf6']
+      };
+
+      // ---------- lo real, por máquina|pieza|fecha (se arma de nuevo como mucho cada 2 s) ----------
+      let cache = null, cacheAt = 0;
+      function indice(forzar) {
+        if (!forzar && cache && Date.now() - cacheAt < 2000) return cache;
+        const piezas = new Map(), porDia = new Map();
+        ordenes().forEach(o => {
+          if (!o || esDemo(o)) return;
+          const m = maqDe(o); if (!m) return;
+          const p = K(o.part); if (!p) return;
+          (o.logs || []).forEach(l => {
+            if (!l || !l.date) return;
+            const k = m + '|' + p + '|' + l.date;
+            const r = piezas.get(k) || { ok: 0, sc: 0, turnos: 0 };
+            r.ok += okLog(o, l); r.sc += scLog(o, l); r.turnos++;
+            piezas.set(k, r);
+            const kd = m + '|' + l.date; const x = porDia.get(kd) || {}; x[p] = (x[p] || 0) + okLog(o, l); porDia.set(kd, x);
+          });
+        });
+        cache = { piezas, porDia }; cacheAt = Date.now();
+        return cache;
+      }
+      function realDe(m, part, fecha) { return indice().piezas.get(m + '|' + K(part) + '|' + fecha) || null; }
+
+      // ---------- pintar una tarjeta de máquina ----------
+      function marca(txt, col, title, cls) {
+        const s = document.createElement('div');
+        s.className = cls;
+        s.style.cssText = `margin-top:2px;border-radius:4px;padding:0 3px;font-size:10px;font-weight:700;line-height:15px;white-space:nowrap;background:${col[0]};color:${col[1]}`;
+        s.textContent = txt; s.title = title;
+        return s;
+      }
+      function pintarTarjeta(card, W, h0) {
+        if (!card || !W) return;
+        card.querySelectorAll('.inofer-real, .inofer-real-tot, .inofer-real-fuera').forEach(x => x.remove());
+        const filas = new Map();
+        let m = '';
+        card.querySelectorAll('.gantt-item-qty-input').forEach(inp => {
+          m = inp.getAttribute('data-mach'); const idx = Number(inp.getAttribute('data-item-idx')), d = Number(inp.getAttribute('data-day'));
+          const it = (((W.machines || {})[m] || {}).items || [])[idx]; if (!it) return;
+          const f = fechaDia(W, d); if (!f || f > h0) return;
+          const prog = Number((it.dailyQty || [])[d]) || 0;
+          const r = realDe(m, it.part, f); const real = r ? r.ok : 0;
+          const fila = filas.get(inp.closest('tr')) || { it, prog: 0, real: 0 };
+          fila.prog += prog; fila.real += real; filas.set(inp.closest('tr'), fila);
+          // pieza compañera de molde: solo si tiene su propia orden con turnos
+          if (it.isSharedCompanion && !r) return;
+          if (!prog && !r) return;
+          const tit = `Programado: ${n0(prog)} (no cambia) · Real según las órdenes: ${n0(real)} buenas` + (r && r.sc ? ` · scrap ${n0(r.sc)}` : '') + (r ? ` · ${r.turnos} turno${r.turnos === 1 ? '' : 's'}` : ' · sin turnos cargados');
+          let el;
+          if (f === h0) el = marca('hoy ' + n0(real), COL.hoy, tit + ' · el día todavía no terminó', 'inofer-real');
+          else if (!prog) el = marca('+' + n0(real) + ' sin plan', COL.fuera, tit + ' · ese día no estaba programada', 'inofer-real');
+          else el = marca('real ' + n0(real), real >= prog * 0.95 ? COL.ok : (real > 0 ? COL.medio : COL.nada), tit + ` · ${Math.round(real / prog * 100)} %`, 'inofer-real');
+          inp.insertAdjacentElement('afterend', el);
+        });
+        // total de cada fila: real hasta hoy contra lo programado hasta hoy
+        filas.forEach((x, tr) => {
+          if (!tr || (!x.prog && !x.real)) return;
+          if (x.it.isSharedCompanion && !x.real) return;
+          const td = tr.children[2]; if (!td) return;
+          const pc = x.prog ? Math.round(x.real / x.prog * 100) : null;
+          const col = pc == null ? COL.fuera : (pc >= 95 ? COL.ok : (x.real > 0 ? COL.medio : COL.nada));
+          td.appendChild(marca(`real ${n0(x.real)}${pc == null ? '' : ' · ' + pc + ' %'}`, col,
+            `Hasta hoy: programado ${n0(x.prog)} · real ${n0(x.real)} buenas (turnos cargados en las órdenes). El total programado no cambia.`, 'inofer-real-tot'));
+        });
+        // piezas hechas en esta máquina esta semana que no estaban programadas acá
+        if (!m) { const b = card.querySelector('[data-add-to-mach]'); m = b ? b.getAttribute('data-add-to-mach') : ''; }
+        if (!m) return;
+        const enPlan = new Set((((W.machines || {})[m] || {}).items || []).map(it => K(it.part)));
+        const fuera = {};
+        for (let d = 0; d < 7; d++) {
+          const f = fechaDia(W, d); if (!f || f > h0) continue;
+          const x = indice().porDia.get(m + '|' + f); if (!x) continue;
+          Object.keys(x).forEach(p => { if (!enPlan.has(p) && x[p] > 0) fuera[p] = (fuera[p] || 0) + x[p]; });
+        }
+        const lista = Object.keys(fuera);
+        if (lista.length) {
+          const div = document.createElement('div');
+          div.className = 'inofer-real-fuera';
+          div.style.cssText = `padding:4px 16px;font-size:11px;font-weight:600;background:${COL.fuera[0]};color:${COL.fuera[1]}`;
+          div.textContent = 'Producido esta semana sin estar programado en esta máquina: ' + lista.map(p => `${p} · ${n0(fuera[p])} pz`).join(' | ');
+          div.title = 'Sale de los turnos cargados en las órdenes. No se agrega al Gantt.';
+          const tabla = card.querySelector('.overflow-x-auto');
+          if (tabla) tabla.insertAdjacentElement('beforebegin', div); else card.appendChild(div);
+        }
+      }
+      // firma de lo real de una máquina en la semana (hasta hoy): si no cambió y la tarjeta no se redibujó, no se toca nada
+      function firmaMaq(W, m, h0) {
+        const ix = indice(); const partes = [W.code || '', h0, m];
+        for (let d = 0; d < 7; d++) {
+          const f = fechaDia(W, d); if (!f || f > h0) continue;
+          const x = ix.porDia.get(m + '|' + f); if (x) partes.push(f + ':' + Object.keys(x).sort().map(p => p + '=' + x[p]).join(','));
+        }
+        return partes.join(';');
+      }
+      function maqDeTarjeta(card) {
+        const b = card.querySelector('[data-add-to-mach]') || card.querySelector('.gantt-item-qty-input, .gantt-aux-input');
+        return b ? (b.getAttribute('data-add-to-mach') || b.getAttribute('data-mach') || '') : '';
+      }
+      function pintarTodo(forzar) {
+        const cont = $('ganttWeeklyContainer'); const W = semana(); if (!cont || !W) return;
+        if (forzar) indice(true);
+        const h0 = hoy();
+        [...cont.children].forEach(card => {
+          try {
+            const m = maqDeTarjeta(card); if (!m) return;
+            const f = firmaMaq(W, m, h0);
+            // la tarjeta se redibujó (cambió su contenido) → la marca ya no está adentro
+            const sigue = card.__realMarca && card.contains(card.__realMarca);
+            if (!forzar && sigue && card.__realFirma === f) return;
+            pintarTarjeta(card, W, h0);
+            card.__realFirma = f;
+            card.__realMarca = card.querySelector('.gantt-item-qty-input, .gantt-aux-input') || card.firstElementChild;
+          } catch (e) { console.warn('real en el Gantt', e); }
+        });
+      }
+
+      // ---------- cuándo pintar ----------
+      // 1) cada vez que se dibuja el Gantt (entero o solo la máquina tocada: las dos pasan por renderGanttView)
+      const rg = window.renderGanttView;
+      if (typeof rg === 'function') {
+        window.renderGanttView = function () { const r = rg.apply(this, arguments); try { pintarTodo(false); } catch (e) { console.warn(e); } return r; };
+      }
+      // 2) con el Gantt a la vista, cada 5 s: si un supervisor cargó o corrigió un turno, se pintan solo las máquinas que cambiaron
+      function ganttVisible() { const v = $('viewGantt'); return !!(v && !v.classList.contains('hidden') && document.visibilityState !== 'hidden'); }
+      setInterval(() => {
+        try { if (!ganttVisible()) return; indice(true); pintarTodo(false); } catch (e) { console.warn('real en el Gantt (revisión)', e); }
+      }, 5000);
+
+      window.inoferRealGantt = { indice, realDe, pintarTodo, pintarTarjeta };
+    })();
+  </script>
