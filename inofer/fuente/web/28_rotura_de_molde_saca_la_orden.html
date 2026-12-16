@@ -5,7 +5,7 @@
       const ESTADO = 'Detenida por rotura';
       const $ = id => document.getElementById(id);
       const norm = s => String(s == null ? '' : s).trim().toLowerCase();
-      const toast = m => { try { showToast(m); } catch (e) { } };
+      const toast = m => { try { showToast(m); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 toast'); } };
       const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
       const ordenes = () => (typeof productionOrders !== 'undefined' && Array.isArray(productionOrders) ? productionOrders : []);
       const semanas = () => (typeof ganttWeeksData !== 'undefined' && ganttWeeksData ? ganttWeeksData : {});
@@ -66,10 +66,10 @@
         o.statusAntesRotura = o.status || 'En Proceso';
         o.status = ESTADO; o.modificadoAt = new Date().toISOString();
         o.rotura = { desde, maquina: maq, motivo: (info && info.motivo) || 'Rotura de molde', roturaId: (info && info.roturaId) || '', quitado: r.total, por: (window.inoferUsuarioEtiqueta ? inoferUsuarioEtiqueta() : ''), at: new Date().toISOString() };
-        try { saveProductionOrders(); } catch (e) { }
-        if (r.total) { try { saveGanttWeeks(); } catch (e) { } }
-        try { renderProductionOrdersView(); } catch (e) { }
-        try { if (typeof renderGanttView === 'function') renderGanttView(); } catch (e) { }
+        try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 detener'); }
+        if (r.total) { try { saveGanttWeeks(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 detener#2'); } }
+        try { renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 detener#3'); }
+        try { if (typeof renderGanttView === 'function') renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 detener#4'); }
         return r;
       }
       // Si la pieza volvió a aparecer en el Gantt, la orden vuelve a En Proceso (en la máquina donde la programaron)
@@ -88,8 +88,8 @@
           vueltas.push(`OP ${o.ordNumber || ''} · ${o.part} (${m})`);
         });
         if (vueltas.length) {
-          try { saveProductionOrders(); } catch (e) { }
-          try { renderProductionOrdersView(); } catch (e) { }
+          try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 revisarVuelta'); }
+          try { renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 revisarVuelta#2'); }
           if (!silencio) toast('🔁 Volvió a la programación: ' + vueltas.join(', '));
         }
         return vueltas;
@@ -103,7 +103,7 @@
       function envolverGuardado() {
         if (typeof window.saveGanttWeeks !== 'function' || window.saveGanttWeeks.__rotura) return;
         const orig = window.saveGanttWeeks;
-        const f = function () { try { revisarVuelta(false); } catch (e) { } return orig.apply(this, arguments); };
+        const f = function () { try { revisarVuelta(false); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 f'); } return orig.apply(this, arguments); };
         Object.assign(f, orig); f.__rotura = true; window.saveGanttWeeks = f;
       }
       // Estado manual en el detalle de la orden
@@ -124,8 +124,8 @@
           delete o.rotura; delete o.statusAntesRotura;
         }
       }, true);
-      setInterval(() => { try { envolverGuardado(); opcionEstado(); revisarVuelta(false); } catch (e) { } }, 20000);
-      function iniciar() { try { envolverGuardado(); opcionEstado(); } catch (e) { } }
+      setInterval(() => { try { envolverGuardado(); opcionEstado(); revisarVuelta(false); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 opcionEstado'); } }, 20000);
+      function iniciar() { try { envolverGuardado(); opcionEstado(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 iniciar'); } }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 300)); else setTimeout(iniciar, 300);
     })();
   </script>

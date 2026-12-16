@@ -18,9 +18,9 @@
 
       let ultimoCambioLocal = 0;
       function guardar(subir) {
-        try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { }
+        try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 guardar'); }
         if (subir) { ultimoCambioLocal = Date.now(); }
-        if (subir) { try { pushCloudModuleState('setup', cfg); } catch (e) { } }
+        if (subir) { try { pushCloudModuleState('setup', cfg); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 guardar#2'); } }
       }
       function setupDe(m) {
         const c = cfg.maquinas[m] || { cmo: 3, alis: 0 };
@@ -46,7 +46,7 @@
               if (vals.length) mapa[clave(d.part)] = Math.min.apply(null, vals);
             });
           }
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 mapaPlanilla'); }
         cachePl = { txt, mapa };
         return mapa;
       }
@@ -85,7 +85,7 @@
         cfg.maquinas[m].activa = est.activa !== false;
         if (est.activa === false) { cfg.maquinas[m].motivo = est.motivo || ''; cfg.maquinas[m].desde = est.desde || ''; cfg.maquinas[m].hasta = est.hasta || ''; }
         else { delete cfg.maquinas[m].motivo; delete cfg.maquinas[m].desde; delete cfg.maquinas[m].hasta; }
-        guardar(true); try { render(); } catch (e) { } try { renderGanttView(); } catch (e) { }
+        guardar(true); try { render(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 isoMas'); } try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 isoMas#2'); }
       };
       window.inoferMaquinaDisponibleDia = (m, week, d) => inoferMaquinaDisponible(m, inoferFechaDia(week, d));
       window.inoferMaquinaFueraTotal = m => { const c = cfg.maquinas[m] || {}; return c.activa === false && !c.desde && !c.hasta; };
@@ -123,10 +123,10 @@
           if (vals.length && vals.every(v => Math.abs(v / 2 - Math.round(v / 2)) < 1e-6)) Object.values(w.machines || {}).forEach(md => { if (md && md.aux && Array.isArray(md.aux.DESG)) md.aux.DESG = md.aux.DESG.map(v => Math.round((Number(v) || 0) / 4 * 100) / 100); });
           w.desg05 = true; n++;
         });
-        if (n) { try { saveGanttWeeks(); } catch (e) { } try { renderGanttView(); } catch (e) { } }
+        if (n) { try { saveGanttWeeks(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 isoMas#3'); } try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 isoMas#4'); } }
         return n;
       };
-      setInterval(() => { try { if (typeof inoferSession !== 'undefined' && inoferSession && !document.hidden) inoferMigrarDesg(); } catch (e) { } }, 10000);
+      setInterval(() => { try { if (typeof inoferSession !== 'undefined' && inoferSession && !document.hidden) inoferMigrarDesg(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 isoMas#5'); } }, 10000);
       // Agrega el set-up (cambio de molde + puesta a punto) de una pieza nueva en una máquina/día
       window.inoferAgregarSetup = (week, m, d) => {
         const s = setupDe(m);
@@ -151,7 +151,7 @@
               const a = document.activeElement;
               if (!(a && a.closest && a.closest('#inoferPanelSetup'))) render();
             }
-          } catch (e) { }
+          } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 isoMas#6'); }
           return out;
         };
       }
@@ -198,7 +198,7 @@
         cfg.maquinas[m] = cfg.maquinas[m] || {};
         cfg.maquinas[m][k] = el.dataset.texto ? String(el.value || '').trim() : Math.max(0, Number(el.value) || 0);
         guardar(true); render();
-        if (el.dataset.texto) { try { renderGanttView(); } catch (e) { } return; }
+        if (el.dataset.texto) { try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 render'); } return; }
         showToast(k === 'loteMin' ? `${m}: lote mínimo ${cfg.maquinas[m][k] || 'sin definir'}` : `${m}: set-up ${setupDe(m).total} h`);
       });
       document.addEventListener('click', e => {
@@ -210,7 +210,7 @@
         if (!on) { delete cfg.maquinas[m].motivo; delete cfg.maquinas[m].desde; delete cfg.maquinas[m].hasta; }
         guardar(true);
         const box = $('inoferPanelSetup'); if (box) box.open = true;
-        render(); try { renderGanttView(); } catch (er) { }
+        render(); try { renderGanttView(); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P10 render#2'); }
         showToast(on ? `⛔ ${m} fuera de servicio` : `✅ ${m} disponible de nuevo`);
       });
 
@@ -236,7 +236,7 @@
           let tot = 0; for (let i = 0; i < 7; i++) tot += Number(($('ganttDayQty_' + i) || {}).value) || 0;
           const lm = loteMinDe(part, m);
           if (lm && tot > 0 && tot < lm) setTimeout(() => showToast(`⚠️ ${part}: ${tot} u está por debajo del lote mínimo de ${lm.toLocaleString('es-AR')} u`), 400);
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 render#3'); }
       }, true);
 
       if (typeof INOFER_EDIT_CONTROLS !== 'undefined') {
@@ -245,11 +245,11 @@
       }
       if (typeof window.renderGanttView === 'function') {
         const rg = window.renderGanttView;
-        window.renderGanttView = function () { const r = rg.apply(this, arguments); try { render(); } catch (e) { } return r; };
+        window.renderGanttView = function () { const r = rg.apply(this, arguments); try { render(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 render#4'); } return r; };
       }
       function iniciar() { try { render(); } catch (e) { console.error(e); } }
       // al iniciar sesión / cambiar permisos, el panel se vuelve a dibujar con lo que puede hacer el usuario
-      if (typeof window.inoferApplyPermissions === 'function') { const ap = window.inoferApplyPermissions; window.inoferApplyPermissions = function () { const r = ap.apply(this, arguments); try { render(); } catch (e) { } return r; }; }
+      if (typeof window.inoferApplyPermissions === 'function') { const ap = window.inoferApplyPermissions; window.inoferApplyPermissions = function () { const r = ap.apply(this, arguments); try { render(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 iniciar'); } return r; }; }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
     })();
   </script>

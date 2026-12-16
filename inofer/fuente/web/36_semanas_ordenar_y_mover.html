@@ -5,7 +5,7 @@
     (function () {
       const $ = id => document.getElementById(id);
       const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      const toast = m => { try { showToast(m); } catch (e) { } };
+      const toast = m => { try { showToast(m); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P36 toast'); } };
       const pad = n => String(n).padStart(2, '0');
       const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
       const desdeIso = s => new Date(String(s).slice(0, 10) + 'T12:00:00');
@@ -118,7 +118,7 @@
         document.body.appendChild(w); w.addEventListener('click', e => { if (e.target === w || e.target.closest('.sm-x')) w.remove(); });
         return w;
       }
-      function guardar(motivo) { try { saveGanttWeeks(); } catch (e) { } try { renderGanttView(); } catch (e) { } try { refreshAll(); } catch (e) { } }
+      function guardar(motivo) { try { saveGanttWeeks(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P36 guardar'); } try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P36 guardar#2'); } try { refreshAll(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P36 guardar#3'); } }
       function abrirOrdenar() {
         if (!puedeEditar()) { toast('Tu usuario no puede modificar el Gantt'); return; }
         const w = ventana('🔢 Ordenar las semanas del Gantt'); const c = w.querySelector('.sm-cuerpo');
@@ -135,7 +135,7 @@
         const ok = c.querySelector('.so-ok');
         if (ok) ok.addEventListener('click', () => {
           const codes = [...c.querySelectorAll('.so-c:checked')].map(i => i.dataset.c); if (!codes.length) return;
-          try { window.inoferGanttGuardarAntes && inoferGanttGuardarAntes('Antes de ordenar las semanas'); } catch (e) { }
+          try { window.inoferGanttGuardarAntes && inoferGanttGuardarAntes('Antes de ordenar las semanas'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P36 abrirOrdenar'); }
           const r = aplicarOrden(codes); guardar();
           toast(`✓ ${r.n} semana${r.n === 1 ? '' : 's'} ordenada${r.n === 1 ? '' : 's'}${r.dobles.length ? ' · ⚠️ quedaron semanas con las mismas fechas: ' + r.dobles.map(l => l.join(' y ')).join(', ') : ''}`);
           abrirOrdenar(); pintarAviso();
@@ -155,7 +155,7 @@
         const ca = window.inoferResolverSemana(a, true); if (!ca) return { ok: false, txt: `No pude ubicar la semana ${a}.` };
         if (cd === ca) return { ok: false, txt: 'Es la misma semana.' };
         const W = semanas(), wd = W[cd], wa = W[ca]; const maqs = o.mach ? [o.mach] : Object.keys(wd.machines || {});
-        if (!o.sinCopia) { try { window.inoferGanttGuardarAntes && inoferGanttGuardarAntes('Antes de mover la semana ' + etiqueta(cd)); } catch (e) { } }
+        if (!o.sinCopia) { try { window.inoferGanttGuardarAntes && inoferGanttGuardarAntes('Antes de mover la semana ' + etiqueta(cd)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P36 moverSemana'); } }
         let n = 0;
         maqs.forEach(m => {
           const md = (wd.machines || {})[m]; if (!md) return;
@@ -186,6 +186,6 @@
         if (b.dataset.t !== txt) { b.dataset.t = txt; b.innerHTML = `<span>${txt}</span><button type="button" id="inoferSemAvisoBtn" class="rounded-lg bg-amber-400 px-3 py-1.5 font-black text-amber-950">🔢 Ordenar las semanas</button>`; }
       }
       document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#inoferSemAvisoBtn')) abrirOrdenar(); });
-      setInterval(() => { try { pintarAviso(); } catch (e) { } }, 3000);
+      setInterval(() => { try { pintarAviso(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P36 pintarAviso'); } }, 3000);
     })();
   </script>

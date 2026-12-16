@@ -58,7 +58,7 @@
 
       // reparte en la semana las piezas que vienen con total pero sin días, según lo libre de la máquina
       function horasDia(w, m, d) { const md = (w.machines || {})[m] || {}; let h = 0; (md.items || []).forEach(it => { if (!it.isSharedCompanion) h += (Number((it.dailyQty || [])[d]) || 0) / (Number(it.stdRate) || 60); }); Object.keys(md.aux || {}).forEach(k => { h += Number((md.aux[k] || [])[d]) || 0; }); return h; }
-      function capDia() { try { const c = window.inoferTurnosConfig && inoferTurnosConfig(); const e = c && (c.esquemas.find(x => x.id === c.activo) || c.esquemas[0]); if (e) { const aMin = h => { const [a, b] = String(h).split(':').map(Number); return a * 60 + (b || 0); }; return e.turnos.reduce((s, t) => s + ((((aMin(t.fin) - aMin(t.ini)) + 1440) % 1440) || 1440) / 60, 0); } } catch (e) { } return 16; }
+      function capDia() { try { const c = window.inoferTurnosConfig && inoferTurnosConfig(); const e = c && (c.esquemas.find(x => x.id === c.activo) || c.esquemas[0]); if (e) { const aMin = h => { const [a, b] = String(h).split(':').map(Number); return a * 60 + (b || 0); }; return e.turnos.reduce((s, t) => s + ((((aMin(t.fin) - aMin(t.ini)) + 1440) % 1440) || 1440) / 60, 0); } } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P26 aMin'); } return 16; }
       function repartir(w, m, it, qty, std) {
         const dq = [0, 0, 0, 0, 0, 0, 0]; let resta = qty; const cap = capDia();
         for (const d of [1, 2, 3, 4, 5, 6]) {
@@ -100,7 +100,7 @@
         });
         saveGanttWeeks();
         if (semanas[0]) activeGanttWeekCode = 'SEM-' + semanas[0].num;
-        try { renderGanttView(); } catch (e) { }
+        try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P26 aplicar'); }
         return res;
       }
       window.inoferAplicarGanttExcel = aplicar;
@@ -154,7 +154,7 @@
           try { const s = await leerArchivo(f); if (!s.length) { showToast('No encontré semanas con el formato "PLANTA INOFER, SEM …" en ese archivo'); return; } vista(s, f.name); }
           catch (e) { showToast(e.message); }
         });
-        try { if (typeof INOFER_EDIT_CONTROLS !== 'undefined' && INOFER_EDIT_CONTROLS.gantt) INOFER_EDIT_CONTROLS.gantt.push('#importGanttExcelBtn'); } catch (e) { }
+        try { if (typeof INOFER_EDIT_CONTROLS !== 'undefined' && INOFER_EDIT_CONTROLS.gantt) INOFER_EDIT_CONTROLS.gantt.push('#importGanttExcelBtn'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P26 montar'); }
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(montar, 300)); else setTimeout(montar, 300);
     })();

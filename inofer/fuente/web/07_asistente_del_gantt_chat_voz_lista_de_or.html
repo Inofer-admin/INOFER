@@ -393,7 +393,7 @@ Pedido: ${frase}`;
             const txt = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
             const j = JSON.parse(txt.replace(/^```json|```$/g, '').trim());
             if (j && Array.isArray(j.ops)) return j;
-          } catch (e) { }
+          } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P07 pedirAGemini'); }
         }
         return null;
       }
@@ -630,7 +630,7 @@ Pedido: ${frase}`;
               if (inp) { inp.classList.add('ring-2', 'ring-amber-400'); setTimeout(() => inp.classList.remove('ring-2', 'ring-amber-400'), 12000); }
             });
           }));
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P07 resaltar'); }
       }
       function horasLibres(week, mach) {
         const cap = capDia(); const ms = mach ? [mach] : MAQS();
@@ -694,7 +694,7 @@ Pedido: ${frase}`;
         const a = (semPedido || []).filter(c => ganttWeeksData[c]);
         return a.length ? a : (activeGanttWeekCode && ganttWeeksData[activeGanttWeekCode] ? [activeGanttWeekCode] : []);
       }
-      function guardarSemanas(a) { try { localStorage.setItem(SEM_KEY, JSON.stringify(a)); } catch (e) { } }
+      function guardarSemanas(a) { try { localStorage.setItem(SEM_KEY, JSON.stringify(a)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P07 guardarSemanas'); } }
       function renderSemanas() {
         const box = $('inoferGanttSemanas'); if (!box) return;
         const et = window.inoferEtiquetaSemana ? inoferEtiquetaSemana(activeGanttWeekCode) : activeGanttWeekCode;
@@ -999,7 +999,7 @@ VERIFICACIÓN: la app prueba tus operaciones antes de aplicarlas. Si alguna no s
         else {
           let rec = null;
           mic.addEventListener('click', () => {
-            if (rec) { try { rec.stop(); } catch (e) { } return; }
+            if (rec) { try { rec.stop(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P07 montar'); } return; }
             rec = new SR(); rec.lang = 'es-AR'; rec.interimResults = true; rec.continuous = false;
             const inp = $('inoferGanttChatInput');
             mic.classList.add('bg-red-600'); mic.textContent = '⏺';
@@ -1013,7 +1013,7 @@ VERIFICACIÓN: la app prueba tus operaciones antes de aplicarlas. Si alguna no s
         if (typeof window.renderGanttView === 'function' && !window.__inoferSemHook) {
           window.__inoferSemHook = true;
           const rgS = window.renderGanttView;
-          window.renderGanttView = function () { const r = rgS.apply(this, arguments); try { renderSemanas(); } catch (e) { } return r; };
+          window.renderGanttView = function () { const r = rgS.apply(this, arguments); try { renderSemanas(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P07 montar#2'); } return r; };
         }
         agregarMsg('bot', 'Hola 👋 Escribime como le hablarías a un compañero y lo cambio en el Gantt, en las semanas que marques arriba. Respeto portamoldes, piezas -R, pistones, set-up y lotes mínimos. Te contesto corto; si querés el detalle preguntame <b>qué hiciste</b>. Escribí <b>ayuda</b> para ver ejemplos.');
       }
@@ -1022,7 +1022,7 @@ VERIFICACIÓN: la app prueba tus operaciones antes de aplicarlas. Si alguna no s
       let filtro = { q: '', estado: 'todas', maq: 'todas' };
       function estadoDe(o) {
         let pct = 0;
-        try { const m = computeOrderMetrics(o); pct = m ? Math.round(m.progressPct || 0) : 0; } catch (e) { }
+        try { const m = computeOrderMetrics(o); pct = m ? Math.round(m.progressPct || 0) : 0; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P07 estadoDe'); }
         const st = (pct >= 100 || o.status === 'Completada') ? 'Completada' : (o.status || 'En Proceso');
         return { pct: Math.min(100, Math.max(0, pct)), st };
       }
@@ -1082,7 +1082,7 @@ VERIFICACIÓN: la app prueba tus operaciones antes de aplicarlas. Si alguna no s
         selectedOrderId = id;
         renderProductionOrdersView();
         switchOrderSubTab(sub);
-        try { $('viewOrders').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { }
+        try { $('viewOrders').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P07 abrirOrden'); }
       }
       function borrarOrden(id) {
         if (typeof inoferCan === 'function' && !inoferCan('ordenes', 'edit')) { showToast('Tu usuario no puede borrar órdenes'); return; }
@@ -1162,7 +1162,7 @@ VERIFICACIÓN: la app prueba tus operaciones antes de aplicarlas. Si alguna no s
           }
         };
         const origRender = renderProductionOrdersView;
-        renderProductionOrdersView = function () { const r = origRender.apply(this, arguments); try { renderLista(); } catch (e) { } return r; };
+        renderProductionOrdersView = function () { const r = origRender.apply(this, arguments); try { renderLista(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P07 montarLista'); } return r; };
         switchOrderSubTab('list');
       }
       window.inoferRenderListaOrdenes = renderLista;

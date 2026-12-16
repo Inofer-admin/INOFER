@@ -44,13 +44,13 @@
       const MAQS = () => (typeof GANTT_MACHINES_CONFIG !== 'undefined' ? GANTT_MACHINES_CONFIG : []);
       const auxVacio = () => ({ CMA: [0, 0, 0, 0, 0, 0, 0], CMO: [0, 0, 0, 0, 0, 0, 0], ALIS: [0, 0, 0, 0, 0, 0, 0], DESG: [0, 0, 0, 0, 0, 0, 0], LING: [0, 0, 0, 0, 0, 0, 0], LIMP: [0, 0, 0, 0, 0, 0, 0], CPIS: [0, 0, 0, 0, 0, 0, 0] });
       const puedeEditar = () => { try { return typeof inoferPuede === 'function' ? inoferPuede('gantt_manual') : (typeof inoferCan !== 'function' || inoferCan('gantt', 'edit')); } catch (e) { return false; } };
-      const toast = t => { try { showToast(t); } catch (e) { } };
+      const toast = t => { try { showToast(t); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 toast'); } };
       const K = p => String(p || '').trim().toUpperCase().replace(/\s+/g, '').replace(/\/1$/, '');
       const cat = p => { try { return window.inoferGanttBuscarPieza ? inoferGanttBuscarPieza(p) : null; } catch (e) { return null; } };
 
       // ---------- capacidad y horas ----------
       function capDia() { // horas del esquema de turnos activo (máx. 24)
-        try { const c = window.inoferTurnosConfig && inoferTurnosConfig(); const e = c && (c.esquemas.find(x => x.id === c.activo) || c.esquemas[0]); if (e) { const aMin = h => { const [a, b] = String(h).split(':').map(Number); return a * 60 + (b || 0); }; const t = e.turnos.reduce((s, t) => s + ((((aMin(t.fin) - aMin(t.ini)) + 1440) % 1440) || 1440) / 60, 0); if (t > 0) return Math.min(24, t); } } catch (e) { }
+        try { const c = window.inoferTurnosConfig && inoferTurnosConfig(); const e = c && (c.esquemas.find(x => x.id === c.activo) || c.esquemas[0]); if (e) { const aMin = h => { const [a, b] = String(h).split(':').map(Number); return a * 60 + (b || 0); }; const t = e.turnos.reduce((s, t) => s + ((((aMin(t.fin) - aMin(t.ini)) + 1440) % 1440) || 1440) / 60, 0); if (t > 0) return Math.min(24, t); } } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 aMin'); }
         return 16;
       }
       const tasa = it => { if (Number(it.stdRate) > 0) return Number(it.stdRate); const c = cat(it.part); return c && Number(c.unitsPerHour) > 0 ? Number(c.unitsPerHour) : 60; };
@@ -192,11 +192,11 @@
             const a = $('inoferRepAuto'); if (a) a.checked = true;
             const s = $('inoferRepSetup'); if (s) s.checked = true;
             previa();
-          } catch (e) { }
+          } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 f'); }
           return r;
         };
         f.__rep = true; window.openGanttAssignModal = f;
-        try { openGanttAssignModal = f; } catch (e) { }
+        try { openGanttAssignModal = f; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 f#2'); }
       }
       // al guardar: corre ANTES que los otros controles (window, captura) para que vean los días ya repartidos
       let pend = null;
@@ -207,7 +207,7 @@
           const t = $('ganttModalTotalQty'), suma = diasForm().reduce((a, b) => a + b, 0);
           if (t && !(Number(t.value) > 0)) {
             if (suma > 0) t.value = String(suma); // cargó los días a mano: el total es la suma
-            else { ev.preventDefault(); ev.stopImmediatePropagation(); toast('Escribí el total (se reparte solo) o las cantidades de cada día'); try { t.focus(); } catch (e) { } return; }
+            else { ev.preventDefault(); ev.stopImmediatePropagation(); toast('Escribí el total (se reparte solo) o las cantidades de cada día'); try { t.focus(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 f#3'); } return; }
           }
           if (!($('inoferRepAuto') || {}).checked || diasForm().some(Boolean)) return;
           const f = datosForm(); if (!f.part || !f.qty || !f.W) return;
@@ -234,7 +234,7 @@
             if (p.plan.setupEn && p.plan.setupEn.s === 0 && typeof inoferAgregarSetup === 'function') { /* ya aplicado en aplicarSiguientes */ }
             // si en esta semana no quedó nada (no había lugar), no se deja una fila vacía
             if (!(base.dailyQty || []).some(q => Number(q) > 0)) md.items = md.items.filter(it => it !== base && it !== comp);
-            saveGanttWeeks(); try { renderGanttView(); } catch (e) { }
+            saveGanttWeeks(); try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 f#4'); }
             setTimeout(() => toast(resumen(p.part, p.m, p.plan)), 350);
             window.__inoferUltimoRepartoTotal = p.plan;
           } catch (e) { console.warn('repartir total (después)', e); }
@@ -290,7 +290,7 @@
         const calc = () => planear({ code: W.code, m, part: it.part, qty: Number($('inoferRepQty').value) || 0, std: tasa(it), setup: false, ignorar: ign });
         const ver = () => { const q = Number($('inoferRepQty').value) || 0; $('inoferRepDlgPrev').innerHTML = q > 0 ? textoPlan(calc()) : 'Con 0 se saca de esta semana lo programado desde hoy.'; };
         $('inoferRepQty').addEventListener('input', ver); ver();
-        setTimeout(() => { try { $('inoferRepQty').select(); } catch (e) { } }, 30);
+        setTimeout(() => { try { $('inoferRepQty').select(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 ver'); } }, 30);
         const cerrar = () => dlg.remove();
         $('inoferRepNo').onclick = cerrar;
         dlg.addEventListener('click', e => { if (e.target === dlg) cerrar(); });
@@ -308,7 +308,7 @@
           it.totalQty = it.dailyQty.reduce((a, b) => a + (Number(b) || 0), 0);
           if (comp) comp.totalQty = comp.dailyQty.reduce((a, b) => a + (Number(b) || 0), 0);
           cerrar();
-          saveGanttWeeks(); try { renderGanttView(); } catch (e) { }
+          saveGanttWeeks(); try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 cerrar'); }
           setTimeout(() => toast(q > 0 ? resumen(it.part, m, plan) : `${it.part}: se sacó lo programado desde hoy en esta semana`), 350);
           window.__inoferUltimoRepartoTotal = plan;
         };
@@ -322,8 +322,8 @@
 
       // ---------- 2) Falta programar ----------
       const KEY = 'tablero_inyectoras_falta_programar_v1';
-      let cfg = { meses: 1 }; try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
-      const guardarCfg = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
+      let cfg = { meses: 1 }; try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 cerrar#2'); }
+      const guardarCfg = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 guardarCfg'); } };
       function maqsDePieza(c, x) {
         const L = ((c && Array.isArray(c.machines) && c.machines.length) ? c.machines : (c && c.machine ? [c.machine] : (x && x.compatibleMachs) || [])).map(v => String(v).toUpperCase());
         return MAQS().filter(mc => !L.length || L.some(v => v === mc.id.toUpperCase() || v === String(mc.name).toUpperCase() || String(mc.name).toUpperCase().includes(v) || v.includes(mc.id.toUpperCase()))).map(mc => mc.id);
@@ -402,7 +402,7 @@
           return;
         }
         if (nota) {
-          let f = ''; try { const a = JSON.parse(localStorage.getItem('tablero_inyectoras_analisis_v1') || 'null'); if (a && a.at) f = new Date(a.at).toLocaleDateString('es-AR'); } catch (e) { }
+          let f = ''; try { const a = JSON.parse(localStorage.getItem('tablero_inyectoras_analisis_v1') || 'null'); if (a && a.at) f = new Date(a.at).toLocaleDateString('es-AR'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 pintarLista'); }
           nota.textContent = `Pedido ${ultimo.meses === 2 ? 'M1+M2' : 'M1'} de la planilla${f ? ' del ' + f : ''} − stock de piezas − lo programado desde el lunes ${ultimo.desde ? ultimo.desde.slice(8, 10) + '/' + ultimo.desde.slice(5, 7) : ''}. Las más urgentes (menos alcance) primero.`;
         }
         const editar = puedeEditar();
@@ -474,14 +474,14 @@
         const ta = $('autoGanttPasteArea'); const f = ta ? ta.value.length + '|' + ta.value.slice(0, 80) : '';
         if (forzar || f !== firmaPlan || Date.now() - ultimoCalc > 60000) { firmaPlan = f; ultimoCalc = Date.now(); refrescar(); }
       }
-      function despues(dibujo) { try { if (!ganttVisible()) return; botonesGrilla(); botonBarra(); quizasRefrescar(dibujo); } catch (e) { } }
+      function despues(dibujo) { try { if (!ganttVisible()) return; botonesGrilla(); botonBarra(); quizasRefrescar(dibujo); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 despues'); } }
       function envolverRender() {
         if (typeof window.renderGanttView !== 'function' || window.renderGanttView.__rep) return;
         const r0 = window.renderGanttView;
         let pendiente = false;
         const f = function () { const r = r0.apply(this, arguments); if (!pendiente) { pendiente = true; setTimeout(() => { pendiente = false; despues(true); }, 0); } return r; };
         Object.assign(f, r0); f.__rep = true; window.renderGanttView = f;
-        try { renderGanttView = f; } catch (e) { }
+        try { renderGanttView = f; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 f#5'); }
       }
       function iniciar() { try { envolverAbrir(); envolverRender(); prepararVentana(); despues(false); } catch (e) { console.warn(e); } }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 80)); else setTimeout(iniciar, 80);
@@ -491,7 +491,7 @@
           iniciar();
           const vg = $('viewGantt'), p = $('inoferPend');
           if (p && !p.classList.contains('pd-cerrado') && !vistaVisible(vg)) p.classList.add('pd-cerrado');
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P49 iniciar'); }
       }, 2000);
     })();
   </script>

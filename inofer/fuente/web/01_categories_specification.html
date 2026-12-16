@@ -83,7 +83,7 @@
         const guardada = localStorage.getItem('tablero_inyectoras_cloud_url') || '';
         cloudApiUrl = INOFER_NUBE_PREDETERMINADA || guardada;
         if (INOFER_NUBE_PREDETERMINADA && guardada !== INOFER_NUBE_PREDETERMINADA) {
-          try { localStorage.setItem('tablero_inyectoras_cloud_url', INOFER_NUBE_PREDETERMINADA); } catch (e) {}
+          try { localStorage.setItem('tablero_inyectoras_cloud_url', INOFER_NUBE_PREDETERMINADA); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 loadState'); }
         }
         const inputEl = document.getElementById('cloudEndpointInput');
         if (inputEl && cloudApiUrl) inputEl.value = cloudApiUrl;
@@ -118,8 +118,8 @@
 
     // los partes pendientes de subir sobreviven a cerrar la app (para trabajar sin internet)
     const PEND_PARTES_KEY = 'tablero_inyectoras_pend_partes_v1';
-    function guardarDirty() { try { localStorage.setItem(PEND_PARTES_KEY, JSON.stringify(dirtyRecords)); } catch (e) {} try { window.inoferOfflineUI && window.inoferOfflineUI(); } catch (e) {} }
-    try { const pp = JSON.parse(localStorage.getItem(PEND_PARTES_KEY) || '{}') || {}; Object.keys(pp).forEach(k => { if (pp[k] && pp[k].type) { pp[k].attempts = 0; dirtyRecords[k] = pp[k]; } }); } catch (e) {}
+    function guardarDirty() { try { localStorage.setItem(PEND_PARTES_KEY, JSON.stringify(dirtyRecords)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 guardarDirty'); } try { window.inoferOfflineUI && window.inoferOfflineUI(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 guardarDirty#2'); } }
+    try { const pp = JSON.parse(localStorage.getItem(PEND_PARTES_KEY) || '{}') || {}; Object.keys(pp).forEach(k => { if (pp[k] && pp[k].type) { pp[k].attempts = 0; dirtyRecords[k] = pp[k]; } }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 guardarDirty#3'); }
     window.inoferPartesPendientes = () => Object.keys(dirtyRecords).length;
     function markRecordDirty(id, type, entry) {
       dirtyRecords[String(id)] = { type, entry: entry ? JSON.parse(JSON.stringify(entry)) : null, attempts: 0 };
@@ -193,12 +193,15 @@
     // Solo redibuja si algo cambió, para no interrumpir a quien está cargando datos.
     function applyCloudModules(mods) {
       const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; } };
-      const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+      const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 store'); } };
       let changed = { orders: false, gantt: false, catalog: false, weekly: false };
       if (Array.isArray(mods.orders) && mods.orders.length > 0 && !same(mods.orders, productionOrders)) {
         productionOrders = mods.orders; store('tablero_inyectoras_orders_v1', productionOrders); changed.orders = true;
       }
       if (mods.gantt && Object.keys(mods.gantt).length > 0 && !same(mods.gantt, ganttWeeksData)) {
+        // (16/12/2026) las semanas que llegaron IGUALES conservan su objeto: así el Gantt no se rearma entero (las
+        // tarjetas se reusan si la semana es el mismo objeto) cada vez que la nube contesta un guardado
+        try { Object.keys(mods.gantt).forEach(c => { const v = ganttWeeksData && ganttWeeksData[c]; if (v && v !== mods.gantt[c] && JSON.stringify(v) === JSON.stringify(mods.gantt[c])) mods.gantt[c] = v; }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 applyCloudModules gantt'); }
         ganttWeeksData = mods.gantt; store('tablero_inyectoras_gantt_weeks_v1', ganttWeeksData); changed.gantt = true;
         if (!ganttWeeksData[activeGanttWeekCode]) activeGanttWeekCode = Object.keys(ganttWeeksData)[0];
       }
@@ -207,25 +210,25 @@
       }
       if (Array.isArray(mods.weekly) && !same(mods.weekly, weeklyArchives)) {
         weeklyArchives = mods.weekly; store('tablero_inyectoras_weekly_v1', weeklyArchives); changed.weekly = true;
-        try { updateWeeklyBadge(); } catch (e) {}
+        try { updateWeeklyBadge(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 store#2'); }
       }
       if (mods.memory && !same({ ...inoferMemory, ...mods.memory }, inoferMemory)) {
         inoferMemory = { ...inoferMemory, ...mods.memory };
         store('tablero_inyectoras_inofer_memory_v1', inoferMemory);
-        try { renderInoferMemoryUI(); } catch (e) {}
+        try { renderInoferMemoryUI(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 store#3'); }
       }
       if (mods.config && mods.config.geminiKey && !geminiApiKey) {
         geminiApiKey = mods.config.geminiKey;
-        try { localStorage.setItem('tablero_inyectoras_gemini_key', geminiApiKey); } catch (e) {}
+        try { localStorage.setItem('tablero_inyectoras_gemini_key', geminiApiKey); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 store#4'); }
         const ki = document.getElementById('geminiApiKeyInput'); if (ki) ki.value = geminiApiKey;
         const b = document.getElementById('aiEngineModeBadge'); if (b) b.textContent = 'Gemini API Activa';
       }
       const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
       if (typing) return; // se redibuja en la próxima sincronización
-      try { if (changed.orders && typeof renderProductionOrdersView === 'function') renderProductionOrdersView(); } catch (e) {}
-      try { if (changed.orders && typeof renderGlobalOrdersReportView === 'function') renderGlobalOrdersReportView(); } catch (e) {}
-      try { if (changed.catalog && typeof renderPartsCatalogView === 'function') renderPartsCatalogView(); } catch (e) {}
-      try { if (changed.gantt && typeof renderGanttView === 'function') renderGanttView(); } catch (e) {}
+      try { if (changed.orders && typeof renderProductionOrdersView === 'function') renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 store#5'); }
+      try { if (changed.orders && typeof renderGlobalOrdersReportView === 'function') renderGlobalOrdersReportView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 store#6'); }
+      try { if (changed.catalog && typeof renderPartsCatalogView === 'function') renderPartsCatalogView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 store#7'); }
+      try { if (changed.gantt && typeof renderGanttView === 'function') renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 store#8'); }
     }
 
     // Primera conexión de un dispositivo a la nube: si la nube está vacía ofrece subir
@@ -856,7 +859,7 @@
     function saveInoferMemory() {
       try {
         localStorage.setItem('tablero_inyectoras_inofer_memory_v1', JSON.stringify(inoferMemory));
-      } catch (e) {}
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 saveInoferMemory'); }
       renderInoferMemoryUI();
       pushCloudModuleState('memory', inoferMemory);
     }
@@ -973,7 +976,7 @@
     function saveWeeklyArchives() {
       try {
         localStorage.setItem('tablero_inyectoras_weekly_v1', JSON.stringify(weeklyArchives));
-      } catch (e) {}
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 saveWeeklyArchives'); }
       updateWeeklyBadge();
       pushCloudModuleState('weekly', weeklyArchives);
     }
@@ -2083,7 +2086,7 @@ ${lines}${trendNote}`;
       try {
         orders = (productionOrders || []).slice(0, 40).map(o => {
           let mt = null;
-          try { mt = computeOrderMetrics(o); } catch (e) { }
+          try { mt = computeOrderMetrics(o); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 buildAiFullContext'); }
           const codes = {};
           (o.logs || []).forEach(l => { if (l.stopCode) codes[l.stopCode] = (codes[l.stopCode] || 0) + 1; });
           return {
@@ -2095,7 +2098,7 @@ ${lines}${trendNote}`;
             codigosDeParada: codes
           };
         });
-      } catch (e) { }
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 buildAiFullContext#2'); }
       let gantt = null;
       try {
         const w = getActiveGanttWeek();
@@ -2106,7 +2109,7 @@ ${lines}${trendNote}`;
             gantt.maquinas[mc.name] = (md.items || []).map(it => ({ pieza: it.part, material: it.mat, cantidadTotal: it.totalQty, porDia: it.dailyQty, stdUh: it.stdRate }));
           });
         }
-      } catch (e) { }
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 buildAiFullContext#3'); }
       return {
         fechaHoy: aiYmd(new Date()),
         metaUtilizacionPct: ctx.target,
@@ -2321,24 +2324,24 @@ ${lines}${trendNote}`;
       } else if (cloudApiUrl) {
         pendingCloudOps++;
         // copia de lo que se manda AHORA: si mientras viaja el equipo cambia algo (mismo array), no se pisa con la respuesta vieja
-        let enviadoTxt = null; try { enviadoTxt = JSON.stringify(moduleData); } catch (e) {}
-        try { window.inoferModPendiente && window.inoferModPendiente(moduleKey, moduleData, 'enviando'); } catch (e) {}
+        let enviadoTxt = null; try { enviadoTxt = JSON.stringify(moduleData); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 pushCloudModuleState'); }
+        try { window.inoferModPendiente && window.inoferModPendiente(moduleKey, moduleData, 'enviando'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 pushCloudModuleState#2'); }
         fetch(cloudApiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ token: inoferAuthToken(), action: 'saveModule', moduleKey, moduleData, base: (window.inoferBaseDe ? window.inoferBaseDe(moduleKey) : undefined) })
         }).then(r => r.json()).then(inoferHandleCloudReply).then(d => {
           const fallo = !d || (d.status === 'error' && d.error !== 'permiso');
-          try { window.inoferModPendiente && window.inoferModPendiente(moduleKey, moduleData, fallo ? 'error' : 'ok'); } catch (e) {}
-          try { if (!fallo && window.inoferAdoptar) window.inoferAdoptar(moduleKey, enviadoTxt != null ? { __txt: enviadoTxt } : moduleData, d); } catch (e) {}
-        }).catch(() => { try { window.inoferModPendiente && window.inoferModPendiente(moduleKey, moduleData, 'error'); } catch (e) {} }).finally(() => { pendingCloudOps = Math.max(0, pendingCloudOps - 1); lastLocalChangeAt = Date.now(); });
+          try { window.inoferModPendiente && window.inoferModPendiente(moduleKey, moduleData, fallo ? 'error' : 'ok'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 pushCloudModuleState#3'); }
+          try { if (!fallo && window.inoferAdoptar) window.inoferAdoptar(moduleKey, enviadoTxt != null ? { __txt: enviadoTxt } : moduleData, d); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 pushCloudModuleState#4'); }
+        }).catch(() => { try { window.inoferModPendiente && window.inoferModPendiente(moduleKey, moduleData, 'error'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 pushCloudModuleState#5'); } }).finally(() => { pendingCloudOps = Math.max(0, pendingCloudOps - 1); lastLocalChangeAt = Date.now(); });
       }
     }
 
     function saveProductionOrders() {
       try {
         localStorage.setItem('tablero_inyectoras_orders_v1', JSON.stringify(productionOrders));
-      } catch (e) {}
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 saveProductionOrders'); }
       pushCloudModuleState('orders', productionOrders);
     }
 
@@ -2537,7 +2540,7 @@ ${lines}${trendNote}`;
     function savePartsCatalog() {
       try {
         localStorage.setItem('tablero_inyectoras_catalog_v3', JSON.stringify(partsCatalog));
-      } catch (e) {}
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 savePartsCatalog'); }
       pushCloudModuleState('catalog', partsCatalog);
     }
 
@@ -3577,7 +3580,7 @@ ${lines}${trendNote}`;
     function saveGanttWeeks() {
       try {
         localStorage.setItem('tablero_inyectoras_gantt_weeks_v1', JSON.stringify(ganttWeeksData));
-      } catch (e) {}
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 saveGanttWeeks'); }
       pushCloudModuleState('gantt', ganttWeeksData);
     }
 
@@ -4617,7 +4620,7 @@ ${lines}${trendNote}`;
     // las opciones ni el día; cada llamada recibe una COPIA (algunos llamadores modifican qty).
     let __inoferAnaCache = null;
     function __inoferCopiaAna(lista) {
-      try { if (typeof structuredClone === 'function') return structuredClone(lista); } catch (e) { }
+      try { if (typeof structuredClone === 'function') return structuredClone(lista); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 __inoferCopiaAna'); }
       return JSON.parse(JSON.stringify(lista));
     }
     function analyzeDemandListWithDatabase(rawText, forcedMIndex) {
@@ -4835,7 +4838,7 @@ ${lines}${trendNote}`;
       const allAnalyzed = analyzeDemandListWithDatabase(undefined, mIdx);
       let demandList = allAnalyzed.filter(x => x.qty > 0);
       // Stock de piezas ya inyectadas (parte 40): lo que ya está hecho no se vuelve a programar
-      if (window.inoferStockPiezas && typeof inoferStockPiezas.aplicar === 'function') { try { demandList = inoferStockPiezas.aplicar(demandList, mIdx); } catch (e) { } }
+      if (window.inoferStockPiezas && typeof inoferStockPiezas.aplicar === 'function') { try { demandList = inoferStockPiezas.aplicar(demandList, mIdx); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 scheduleOneMonthIntoGanttWeeks'); } }
       // Ahorro de SET-UP: dentro de cada nivel de urgencia, las piezas del mismo pistón van seguidas
       if (typeof inoferOrdenarPorPiston === 'function') demandList = inoferOrdenarPorPiston(demandList);
       // prioridad elegida en el armado en 3 pasos (parte 37): 'urgentes' (como siempre), 'cambios' o 'facturacion'
@@ -5559,7 +5562,7 @@ ${lines}${trendNote}`;
       pwaInstallBtn?.addEventListener('click', async () => {
         if (!deferredPwaPrompt) return;
         deferredPwaPrompt.prompt();
-        try { await deferredPwaPrompt.userChoice; } catch (e) {}
+        try { await deferredPwaPrompt.userChoice; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 processUploadedAnalisisFile'); }
         deferredPwaPrompt = null;
         pwaInstallBtn.classList.add('hidden');
       });
@@ -5588,7 +5591,7 @@ ${lines}${trendNote}`;
         if (!hasStaticManifest && manifestLink && typeof URL !== 'undefined' && URL.createObjectURL) {
           manifestLink.setAttribute('href', URL.createObjectURL(manifestBlob));
         }
-      } catch (e) {}
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 processUploadedAnalisisFile#2'); }
 
       const sysModal = document.getElementById('systemAppModal');
       document.getElementById('openSystemAppModalBtn')?.addEventListener('click', () => {
@@ -6409,7 +6412,7 @@ ${lines}${trendNote}`;
           keyInput.value = geminiApiKey;
           document.getElementById('aiEngineModeBadge').textContent = 'Gemini API Activa';
         }
-      } catch (e) {}
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 pNum'); }
 
       loadInoferMemory();
       loadWeeklyArchives();
@@ -6533,7 +6536,7 @@ ${lines}${trendNote}`;
           }
         }
         geminiApiKey = newKey;
-        try { localStorage.setItem('tablero_inyectoras_gemini_key', geminiApiKey); } catch (e) {}
+        try { localStorage.setItem('tablero_inyectoras_gemini_key', geminiApiKey); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 pNum#2'); }
         if (document.getElementById('geminiShareKeyChk')?.checked) pushCloudModuleState('config', { geminiKey: geminiApiKey });
         badge.textContent = geminiApiKey ? 'Gemini API Activa ✓' : 'Motor OEE Integrado';
         showToast(geminiApiKey ? 'Gemini conectado correctamente' : 'Usando Motor OEE Integrado');
@@ -6825,7 +6828,7 @@ ${lines}${trendNote}`;
         cloudApiUrl = val;
         try {
           localStorage.setItem('tablero_inyectoras_cloud_url', cloudApiUrl);
-        } catch (e) {}
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 closeCloudModal'); }
         if (cloudApiUrl) {
           closeCloudModal();
           inoferOnCloudUrlChanged();
@@ -6842,7 +6845,7 @@ ${lines}${trendNote}`;
         if (document.hidden) { if (Date.now() - ultimaConsultaOculta < 60000) return; ultimaConsultaOculta = Date.now(); }
         fetchCloudRecords(true);
       }, 8000);
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { fetchCloudRecords(true); } catch (e) { } } });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { fetchCloudRecords(true); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 closeCloudModal#2'); } } });
 
       document.getElementById('copyGsCodeBtn').addEventListener('click', () => {
         const codeText = document.getElementById('appsScriptSnippet').textContent;

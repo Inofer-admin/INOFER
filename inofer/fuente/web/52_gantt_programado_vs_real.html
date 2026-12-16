@@ -30,8 +30,14 @@
 
       // ---------- lo real, por máquina|pieza|fecha (se arma de nuevo como mucho cada 2 s) ----------
       let cache = null, cacheAt = 0;
+      let cacheFirma = '';
       function indice(forzar) {
-        if (!forzar && cache && Date.now() - cacheAt < 2000) return cache;
+        // (16/12/2026) además de los 2 s, se rearma si cambiaron las órdenes o sus turnos (firma barata); antes una orden
+        // cargada dentro de esos 2 s no aparecía hasta el próximo repintado
+        const os = ordenes(); let nl = 0; for (const o of os) nl += (o && o.logs ? o.logs.length : 0) + (o && o.rechazos ? o.rechazos.length : 0);
+        const firma = os.length + '|' + nl;
+        if (!forzar && cache && Date.now() - cacheAt < 2000 && firma === cacheFirma) return cache;
+        cacheFirma = firma;
         const piezas = new Map(), porDia = new Map();
         ordenes().forEach(o => {
           if (!o || esDemo(o)) return;

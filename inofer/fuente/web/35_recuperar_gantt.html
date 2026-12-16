@@ -3,7 +3,7 @@
     (function () {
       const $ = id => document.getElementById(id);
       const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      const toast = m => { try { showToast(m); } catch (e) { } };
+      const toast = m => { try { showToast(m); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P35 toast'); } };
       const sesion = () => (typeof inoferSession !== 'undefined' ? inoferSession : null);
       const esAdmin = () => !!(sesion() && sesion().rol === 'admin');
       const enNube = () => typeof cloudApiUrl !== 'undefined' && !!cloudApiUrl && !!sesion() && sesion().modo === 'nube';
@@ -13,7 +13,7 @@
       const fFecha = iso => iso ? String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7) : '—';
       const fHora = iso => { try { const d = new Date(iso); return fFecha(d.toISOString().slice(0, 10)) + ' ' + d.toTimeString().slice(0, 5); } catch (e) { return ''; } };
       function guardarAntes(motivo) {
-        try { localStorage.setItem(CLAVE, JSON.stringify({ at: new Date().toISOString(), motivo, semanas: copia(typeof ganttWeeksData !== 'undefined' ? ganttWeeksData : {}) })); } catch (e) { }
+        try { localStorage.setItem(CLAVE, JSON.stringify({ at: new Date().toISOString(), motivo, semanas: copia(typeof ganttWeeksData !== 'undefined' ? ganttWeeksData : {}) })); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P35 guardarAntes'); }
       }
       window.inoferGanttGuardarAntes = guardarAntes;
       // antes de cada armado automático se guarda una copia en este equipo (para poder deshacerlo)
@@ -48,7 +48,7 @@
         if (!esAdmin()) { toast('Solo el administrador puede recuperar el Gantt'); return; }
         const w = ventana('♻️ Recuperar el Gantt como estaba'); const cuerpo = w.querySelector('.rg-cuerpo');
         const fuentes = [];
-        try { const a = JSON.parse(localStorage.getItem(CLAVE) || 'null'); if (a && a.semanas) fuentes.push({ tipo: 'local', id: 'local', titulo: `${a.motivo || 'Copia en este equipo'} · ${fHora(a.at)}`, sub: 'Guardada en este equipo', semanas: a.semanas }); } catch (e) { }
+        try { const a = JSON.parse(localStorage.getItem(CLAVE) || 'null'); if (a && a.semanas) fuentes.push({ tipo: 'local', id: 'local', titulo: `${a.motivo || 'Copia en este equipo'} · ${fHora(a.at)}`, sub: 'Guardada en este equipo', semanas: a.semanas }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P35 abrir'); }
         let error = '';
         if (enNube()) { try { (await api({ action: 'ganttCopias' })).copias.forEach(c => fuentes.push({ tipo: 'nube', id: c.id, titulo: `Copia diaria de Drive · ${fHora(c.fecha)}`, sub: c.nombre })); } catch (e) { error = e.message; } }
         if (!fuentes.length) { cuerpo.innerHTML = `<p>No hay copias para recuperar.${error ? ' ' + esc(error) : ''} La copia diaria se activa en 🧾 Cambios → 💾 Almacenamiento.</p>`; return; }
@@ -81,7 +81,7 @@
           rec.forEach(c => { ganttWeeksData[c] = copia(sem[c]); });
           bor.forEach(c => { delete ganttWeeksData[c]; });
           if (rec.length) activeGanttWeekCode = rec[0]; else if (!ganttWeeksData[activeGanttWeekCode]) activeGanttWeekCode = Object.keys(ganttWeeksData)[0];
-          try { saveGanttWeeks(); } catch (e) { } try { renderGanttView(); } catch (e) { } try { refreshAll(); } catch (e) { }
+          try { saveGanttWeeks(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P35 pintarSemanas'); } try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P35 pintarSemanas#2'); } try { refreshAll(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P35 pintarSemanas#3'); }
           const v = $('inoferRecGantt'); if (v) v.remove();
           toast(`✓ Gantt recuperado: ${rec.join(', ')}${bor.length ? ' · borradas: ' + bor.join(', ') : ''}`);
         });

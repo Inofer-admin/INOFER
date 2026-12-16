@@ -5,7 +5,7 @@
     (function () {
       const $ = id => document.getElementById(id);
       const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      const toast = m => { try { showToast(m); } catch (e) { } };
+      const toast = m => { try { showToast(m); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 toast'); } };
       const pad = n => String(n).padStart(2, '0');
       const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
       const desdeIso = s => new Date(String(s).slice(0, 10) + 'T12:00:00');
@@ -124,7 +124,7 @@
         if (window.inoferStockPiezas) inoferStockPiezas.reiniciar();
         meses.forEach((mIdx, k) => {
           const desde = masDias(lunesDe(st.inicio), k * porMes * 7);
-          try { let dl = (analyzeDemandListWithDatabase(undefined, mIdx) || []).filter(x => x.qty > 0); if (window.inoferStockPiezas) dl = inoferStockPiezas.aplicar(dl, mIdx, true); dl.forEach(x => { const p = String(x.part || '').trim(); r.demanda[p] = (r.demanda[p] || 0) + x.qty; }); } catch (e) { }
+          try { let dl = (analyzeDemandListWithDatabase(undefined, mIdx) || []).filter(x => x.qty > 0); if (window.inoferStockPiezas) dl = inoferStockPiezas.aplicar(dl, mIdx, true); dl.forEach(x => { const p = String(x.part || '').trim(); r.demanda[p] = (r.demanda[p] || 0) + x.qty; }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 correr'); }
           const x = scheduleOneMonthIntoGanttWeeks(mIdx, cod(desde).num, desde, 'Pedido M' + (mIdx + 1), porMes);
           r.semanas.push(...x.monthWeekCodes); r.prog += x.scheduledPartsCount; r.crit += x.criticalPartsCount; r.ops += x.createdOrdersCount; r.sinLugar += x.lotesSinLugar || 0;
         });
@@ -167,19 +167,19 @@
       let aplicado = null; // {antesW, antesO, semanas, texto, noEntran}
       function aplicar() {
         const P = st.prev; if (!P || P.error) return;
-        try { window.inoferGanttGuardarAntes && inoferGanttGuardarAntes('Antes del armado automático'); } catch (e) { }
+        try { window.inoferGanttGuardarAntes && inoferGanttGuardarAntes('Antes del armado automático'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 aplicar'); }
         ganttWeeksData = JSON.parse(P.despuesW); productionOrders = JSON.parse(P.despuesO);
         if (P.r.semanas[0]) activeGanttWeekCode = P.r.semanas[0];
         const etq = c => (window.inoferEtiquetaSemana ? inoferEtiquetaSemana(c) : c);
         aplicado = { antesW: P.antesW, antesO: P.antesO, semanas: P.r.semanas, noEntran: P.noEntran, parcial: P.parcial,
           texto: `Armado aplicado: ${esc(etq(P.r.semanas[0]))}${P.r.semanas.length > 1 ? ' a ' + esc(etq(P.r.semanas[P.r.semanas.length - 1])) : ''}. Entraron ${P.entran} piezas${P.noEntran.length ? ` · ${P.noEntran.length} no entraron` : ''}${P.r.ops ? ` · ${P.r.ops} órdenes nuevas` : ''}. Las celdas con borde amarillo son las que cambiaron.` };
-        try { saveGanttWeeks(); } catch (e) { } try { saveProductionOrders(); } catch (e) { } try { refreshAll(); } catch (e) { } try { renderGanttView(); } catch (e) { }
+        try { saveGanttWeeks(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 etq'); } try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 etq#2'); } try { refreshAll(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 etq#3'); } try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 etq#4'); }
         cerrar(); toast('✓ Gantt armado'); pintarFranja(); marcar();
       }
       function deshacer() {
         if (!aplicado || !confirm('¿Deshacer el armado? El Gantt y las órdenes vuelven a como estaban antes.')) return;
         ganttWeeksData = JSON.parse(aplicado.antesW); productionOrders = JSON.parse(aplicado.antesO); aplicado = null;
-        try { saveGanttWeeks(); } catch (e) { } try { saveProductionOrders(); } catch (e) { } try { refreshAll(); } catch (e) { } try { renderGanttView(); } catch (e) { }
+        try { saveGanttWeeks(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 deshacer'); } try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 deshacer#2'); } try { refreshAll(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 deshacer#3'); } try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 deshacer#4'); }
         pintarFranja(); toast('↩ Armado deshecho');
       }
       function pintarFranja() {
@@ -238,15 +238,15 @@
         const b = e.target.closest && e.target.closest('.inofer-pin'); if (!b) return;
         if (typeof inoferCan === 'function' && !inoferCan('gantt', 'edit')) { toast('Tu usuario no puede modificar el Gantt'); return; }
         const W = semanasG()[activeGanttWeekCode]; const it = W && (((W.machines || {})[b.getAttribute('data-pin-mach')] || {}).items || [])[Number(b.getAttribute('data-pin-idx'))]; if (!it) return;
-        it.fijo = !it.fijo; try { saveGanttWeeks(); } catch (er) { } pines(); toast(it.fijo ? `📌 ${it.part} quedó fija` : `${it.part} ya no está fija`);
+        it.fijo = !it.fijo; try { saveGanttWeeks(); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P37 pines'); } pines(); toast(it.fijo ? `📌 ${it.part} quedó fija` : `${it.part} ya no está fija`);
       });
-      function despuesDeDibujar() { try { colorearUtil(); pines(); marcar(); pintarFranja(); } catch (e) { } }
+      function despuesDeDibujar() { try { colorearUtil(); pines(); marcar(); pintarFranja(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 despuesDeDibujar'); } }
       function envolver() {
         if (typeof window.renderGanttView !== 'function' || window.renderGanttView.__armado3) return;
         const r0 = window.renderGanttView; const f = function () { const r = r0.apply(this, arguments); setTimeout(despuesDeDibujar, 0); return r; };
         Object.assign(f, r0); f.__armado3 = true; window.renderGanttView = f;
       }
-      setInterval(() => { try { envolver(); const vg = $('viewGantt'); if (vg && !vg.classList.contains('hidden')) { colorearUtil(); pines(); } } catch (e) { } }, 2000);
+      setInterval(() => { try { envolver(); const vg = $('viewGantt'); if (vg && !vg.classList.contains('hidden')) { colorearUtil(); pines(); } } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 f'); } }, 2000);
 
       // ---------- clics del asistente ----------
       function clic(e) {
@@ -265,7 +265,7 @@
         if (a === 'ir2') { st.paso = 2; return pintar(); }
         if (a === 'ir3') { st.paso = 3; b.disabled = true; b.textContent = 'Armando la vista previa…'; setTimeout(() => { st.prev = previa(); pintar(); }, 30); return; }
         if (a === 'aplicar') return aplicar();
-        if (a === 'clasico') { cerrar(); try { inoferGanttVista.abrirSeccion('autoGanttMonthPanel'); } catch (er) { } }
+        if (a === 'clasico') { cerrar(); try { inoferGanttVista.abrirSeccion('autoGanttMonthPanel'); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P37 clic'); } }
       }
       function cambio(e) {
         const s = e.target.dataset && e.target.dataset.s; if (!s) return;

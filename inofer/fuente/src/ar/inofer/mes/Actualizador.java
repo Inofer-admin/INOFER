@@ -91,6 +91,55 @@ public final class Actualizador {
         }
     }
 
+    // ------------------------------------------------------------------ versiones guardadas (16/12/2026)
+
+    /**
+     * Canal de versiones: una versión vieja de las pantallas (versiones/AAAA.MM.DD.NN.html) o la lista
+     * (versiones/lista.json). Las páginas se bajan de GitHub la primera vez y quedan en web_versiones/
+     * (así funcionan sin internet). Devuelve null si no se pudo.
+     */
+    public byte[] versionGuardada(String nombre) {
+        Path dir = almacen.getCarpeta().resolve("web_versiones");
+        String base = getUrlBase();
+        if ("lista.json".equals(nombre)) {
+            Path f = dir.resolve("lista.json");
+            if (base != null) {
+                try {
+                    byte[] b = descargar(base + "versiones/lista.json?t=" + System.currentTimeMillis(), 10000);
+                    Files.createDirectories(dir); Files.write(f, b);
+                    return b;
+                } catch (IOException e) { ultimoError = "Lista de versiones: " + e.getMessage(); }
+            }
+            try { return Files.exists(f) ? Files.readAllBytes(f) : null; } catch (IOException e) { return null; }
+        }
+        Matcher m = Pattern.compile("^(\\d{4}\\.\\d{2}\\.\\d{2}\\.\\d{2})\\.html$").matcher(nombre);
+        if (!m.find()) return null;
+        String v = m.group(1);
+        Path f = dir.resolve(nombre);
+        try { if (Files.exists(f)) return Files.readAllBytes(f); } catch (IOException ignored) { }
+        if (base == null) return null;
+        try {
+            byte[] html = descargar(base + "versiones/" + nombre, 30000);
+            String texto = new String(html, StandardCharsets.UTF_8);
+            if (html.length < 50_000 || !texto.contains("</html>") || !v.equals(versionDe(html))) return null;
+            Files.createDirectories(dir);
+            Path tmp = dir.resolve(nombre + ".tmp");
+            Files.write(tmp, html);
+            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING);
+            // quedan como mucho 10 en la PC
+            try (java.util.stream.Stream<Path> st = Files.list(dir)) {
+                java.util.List<Path> hs = new java.util.ArrayList<>();
+                st.filter(x -> x.getFileName().toString().matches("\\d{4}\\.\\d{2}\\.\\d{2}\\.\\d{2}\\.html")).forEach(hs::add);
+                hs.sort((a, b) -> compararVersiones(b.getFileName().toString().replace(".html", ""), a.getFileName().toString().replace(".html", "")));
+                for (int i = 10; i < hs.size(); i++) Files.deleteIfExists(hs.get(i));
+            }
+            return html;
+        } catch (IOException e) {
+            ultimoError = "Versión " + v + ": " + e.getMessage();
+            return null;
+        }
+    }
+
     public static String versionDe(byte[] html) {
         if (html == null) return "0";
         String inicio = new String(html, 0, Math.min(html.length, 4000), StandardCharsets.UTF_8);

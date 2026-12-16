@@ -142,6 +142,17 @@ public final class ServidorLocal {
                 }
             } else if (ruta.equals("/") || ruta.equals("/index.html")) {
                 responder(ex, 200, TIPOS.get("html"), pagina());
+            } else if (ruta.startsWith("/versiones/")) {
+                // (16/12/2026) canal de versiones: versión vieja de las pantallas o lista.json
+                String nombre = ruta.substring("/versiones/".length());
+                byte[] b = actualizador.versionGuardada(nombre);
+                if (b == null) {
+                    responder(ex, 404, "text/plain", "No encontrado".getBytes(StandardCharsets.UTF_8));
+                } else if (nombre.endsWith(".html")) {
+                    responder(ex, 200, TIPOS.get("html"), conPuente(b));
+                } else {
+                    responder(ex, 200, TIPOS.get("json"), b);
+                }
             } else {
                 String recurso = ruta.replace("..", "");
                 byte[] datos = recurso("/web" + recurso);
@@ -157,18 +168,23 @@ public final class ServidorLocal {
         }
     }
 
+    /** Mete el puente de datos (localStorage ↔ disco) al principio del <head>. */
+    private static byte[] conPuente(byte[] b) {
+        String html = new String(b, StandardCharsets.UTF_8);
+        int i = html.indexOf("<head>");
+        html = (i >= 0)
+                ? html.substring(0, i + 6) + "\n" + PUENTE_JS + html.substring(i + 6)
+                : PUENTE_JS + html;
+        return html.getBytes(StandardCharsets.UTF_8);
+    }
+
     private synchronized byte[] pagina() throws IOException {
         String v = actualizador.versionPaginaActual();
         if (paginaCache == null || !v.equals(versionCache)) {
             byte[] b = actualizador.paginaActual();
             if (b == null) throw new IOException("Falta index.html dentro del programa");
             versionCache = v;
-            String html = new String(b, StandardCharsets.UTF_8);
-            int i = html.indexOf("<head>");
-            html = (i >= 0)
-                    ? html.substring(0, i + 6) + "\n" + PUENTE_JS + html.substring(i + 6)
-                    : PUENTE_JS + html;
-            paginaCache = html.getBytes(StandardCharsets.UTF_8);
+            paginaCache = conPuente(b);
         }
         return paginaCache;
     }

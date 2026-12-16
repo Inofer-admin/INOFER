@@ -3121,7 +3121,7 @@ function registrarErroresPantalla_(u, body) {
   const quien = u ? (u.usuario || '') : '(sin sesión)';
   const ahora = new Date().toISOString();
   const filas = lista.filter(function (x) { return x && x.mensaje; }).map(function (x) {
-    const origen = ['pantalla', 'promesa', 'aviso'].indexOf(x.origen) !== -1 ? x.origen : 'pantalla';
+    const origen = ['pantalla', 'promesa', 'aviso', 'tapado'].indexOf(x.origen) !== -1 ? x.origen : 'pantalla';
     return [ahora, origen, errTxt_(x.version, 30), errTxt_(quien, 60), errTxt_(x.equipo, 120), errTxt_(x.donde, 80), errTxt_(x.mensaje, 500), errTxt_(x.detalle, 2000), String(Math.max(1, Math.min(100000, Number(x.veces) || 1))), errTxt_(errFirma_(origen, x.mensaje), 200)];
   });
   return errEscribir_(filas);
@@ -3187,6 +3187,136 @@ function accionErrores(u, body) {
   return null;
 }
 
+// ===== Canal de versiones (16/12/2026): equipos de prueba + volver a la versión anterior =====
+// Cada equipo pregunta "¿qué versión de pantallas tengo que usar?" (action 'canal', con o sin sesión).
+// - Los equipos marcados "de prueba" usan siempre la última publicada.
+// - El resto usa la ESTABLE. La última pasa sola a estable a las `horas` (24) de verse por primera vez,
+//   salvo que esté frenada o que haya traído errores nuevos (firmas que no aparecían en otras versiones).
+// - Sin equipos de prueba marcados: todos usan la última (como antes).
+// - `fijada`: el admin manda a TODOS (prueba incluidos) a una versión puntual = volver atrás.
+// - version.json con "urgente": true (publicar con URGENTE=1) pasa a estable enseguida (arreglos).
+const CANAL_PROP = 'INOFER_CANAL', CANAL_EQUIPOS_PROP = 'INOFER_CANAL_EQUIPOS', CANAL_MAX_EQUIPOS = 50;
+function cmpVersion_(a, b) {
+  const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; }
+  return 0;
+}
+function versionValida_(v) { return /^\d{4}\.\d{2}\.\d{2}\.\d{2}$/.test(String(v || '')); }
+function leerCanal_() {
+  const pr = PropertiesService.getScriptProperties();
+  const c = jsonSeguro_(pr.getProperty(CANAL_PROP), null) || {};
+  c.prueba = c.prueba || {}; c.vistas = c.vistas || {}; c.historial = c.historial || [];
+  if (!(Number(c.horas) > 0)) c.horas = 24;
+  return c;
+}
+function guardarCanal_(c) {
+  const v = Object.keys(c.vistas || {}).sort(cmpVersion_); while (v.length > 12) delete c.vistas[v.shift()];
+  c.historial = (c.historial || []).slice(-20);
+  PropertiesService.getScriptProperties().setProperty(CANAL_PROP, JSON.stringify(c));
+}
+function leerEquiposCanal_() { return jsonSeguro_(PropertiesService.getScriptProperties().getProperty(CANAL_EQUIPOS_PROP), null) || {}; }
+function guardarEquiposCanal_(eq) {
+  const ids = Object.keys(eq).sort(function (a, b) { return String(eq[b].t || '').localeCompare(String(eq[a].t || '')); });
+  ids.slice(CANAL_MAX_EQUIPOS).forEach(function (id) { delete eq[id]; });
+  PropertiesService.getScriptProperties().setProperty(CANAL_EQUIPOS_PROP, JSON.stringify(eq));
+}
+function hayPrueba_(c) { return Object.keys(c.prueba || {}).some(function (k) { return c.prueba[k]; }); }
+/** Errores de pantalla que trajo la versión v y que no aparecían en ninguna otra versión. */
+function erroresNuevosDe_(v) {
+  let lista = [];
+  try { lista = leerErrores_(1500); } catch (e) { return { n: 0, ejemplo: '' }; }
+  const otras = {}; const deV = {};
+  lista.forEach(function (x) {
+    if (x.origen === 'servidor' || x.origen === 'tapado') return; // los atrapados en un catch no frenan una versión (solo se muestran)
+    const f = x.firma || (x.origen + '|' + x.mensaje);
+    if (x.version === v) deV[f] = x.mensaje; else if (x.version) otras[f] = 1;
+  });
+  const nuevas = Object.keys(deV).filter(function (f) { return !otras[f] && !/Prueba del registro de errores/.test(deV[f]); });
+  return { n: nuevas.length, ejemplo: nuevas.length ? String(deV[nuevas[0]]).slice(0, 160) : '' };
+}
+/** Revisa si la última versión ya puede pasar a todos. Devuelve true si cambió algo. */
+function canalPromover_(c, ahora) {
+  if (!c.ultima || !c.estable || cmpVersion_(c.ultima, c.estable) <= 0) { if (c.retenida) { delete c.retenida; return true; } return false; }
+  if (!hayPrueba_(c)) { c.estable = c.ultima; c.historial.push({ v: c.ultima, t: ahora.toISOString(), como: 'sin equipos de prueba' }); delete c.retenida; return true; }
+  if (c.frenada) return false;
+  const desde = Date.parse(c.vistas[c.ultima] || '') || ahora.getTime();
+  if (ahora.getTime() - desde < c.horas * 3600000) return false;
+  const en = erroresNuevosDe_(c.ultima);
+  if (en.n > 0) {
+    const r = { v: c.ultima, n: en.n, ejemplo: en.ejemplo };
+    if (!c.retenida || c.retenida.v !== r.v || c.retenida.n !== r.n) { c.retenida = r; return true; }
+    return false;
+  }
+  c.estable = c.ultima; c.historial.push({ v: c.ultima, t: ahora.toISOString(), como: 'automático (' + c.horas + ' h sin errores nuevos)' }); delete c.retenida;
+  return true;
+}
+/** La versión que tiene que usar este equipo: '' = la última publicada. */
+function objetivoCanal_(c, equipo) {
+  if (c.fijada) return c.fijada;
+  if (equipo && c.prueba[equipo]) return '';
+  if (!hayPrueba_(c) || !c.estable || !c.ultima || cmpVersion_(c.estable, c.ultima) >= 0) return '';
+  return c.estable;
+}
+function accionCanal_(u, body) {
+  const ahora = new Date();
+  const lock = LockService.getScriptLock();
+  let conLock = false; try { conLock = lock.tryLock(5000); } catch (e) { }
+  try {
+    const c = leerCanal_(); let cambio = false;
+    const ult = String(body.ultima || ''), corre = String(body.version || ''), equipo = String(body.equipo || '').slice(0, 40);
+    [ult, corre].forEach(function (v) {
+      if (!versionValida_(v)) return;
+      if (!c.vistas[v]) { c.vistas[v] = ahora.toISOString(); cambio = true; }
+      if (!c.ultima || cmpVersion_(v, c.ultima) > 0) { c.ultima = v; cambio = true; }
+    });
+    if (!c.estable && c.ultima) { c.estable = c.ultima; c.historial.push({ v: c.ultima, t: ahora.toISOString(), como: 'inicio del canal' }); cambio = true; }
+    if (body.urgente === true && versionValida_(ult) && ult === c.ultima && cmpVersion_(ult, c.estable) > 0) {
+      c.estable = ult; c.historial.push({ v: ult, t: ahora.toISOString(), como: 'urgente (arreglo)' }); delete c.retenida; cambio = true;
+    }
+    if (canalPromover_(c, ahora)) cambio = true;
+    if (cambio && conLock) guardarCanal_(c);
+    if (equipo && conLock) {
+      const eq = leerEquiposCanal_(); const e0 = eq[equipo] || {};
+      const nuevo = { n: String(e0.nAdmin ? e0.n : (body.nombre || e0.n || '')).slice(0, 80), nAdmin: !!e0.nAdmin, u: u ? u.usuario : (e0.u || ''), v: versionValida_(corre) ? corre : (e0.v || ''), t: ahora.toISOString() };
+      const viejo = Date.parse(e0.t || '') || 0;
+      if (nuevo.v !== e0.v || nuevo.u !== e0.u || nuevo.n !== e0.n || ahora.getTime() - viejo > 15 * 60000) { eq[equipo] = nuevo; guardarEquiposCanal_(eq); }
+    }
+    return { status: 'ok', objetivo: objetivoCanal_(c, equipo), estable: c.estable || '', ultima: c.ultima || '', fijada: c.fijada || '', esPrueba: !!(equipo && c.prueba[equipo]), hayPrueba: hayPrueba_(c) };
+  } finally { if (conLock) try { lock.releaseLock(); } catch (e) { } }
+}
+/** canalInfo / canalConfig: solo admin. */
+function accionCanalAdmin_(u, body) {
+  if (['canalInfo', 'canalConfig'].indexOf(body.action) === -1) return null;
+  if (!u || u.rol !== 'admin') return { status: 'error', error: 'permiso', area: 'admin' };
+  const ahora = new Date();
+  const c = leerCanal_(); const eq = leerEquiposCanal_();
+  if (body.action === 'canalConfig') {
+    const cambios = [];
+    if (body.prueba && typeof body.prueba === 'object') Object.keys(body.prueba).forEach(function (id) {
+      if (body.prueba[id]) { c.prueba[id] = true; cambios.push('Marcó como equipo de prueba: ' + ((eq[id] && eq[id].n) || id)); }
+      else if (c.prueba[id]) { delete c.prueba[id]; cambios.push('Sacó de prueba: ' + ((eq[id] && eq[id].n) || id)); }
+    });
+    if (body.nombres && typeof body.nombres === 'object') Object.keys(body.nombres).forEach(function (id) {
+      if (!eq[id]) return; eq[id].n = String(body.nombres[id] || '').slice(0, 80); eq[id].nAdmin = !!eq[id].n; cambios.push('Nombre de equipo: ' + eq[id].n);
+    });
+    if (body.olvidar) { delete eq[body.olvidar]; delete c.prueba[body.olvidar]; cambios.push('Quitó un equipo de la lista'); }
+    if (body.frenar === true || body.frenar === false) { c.frenada = body.frenar; cambios.push(body.frenar ? 'Frenó la versión nueva (no pasa sola a todos)' : 'Soltó el freno de la versión nueva'); }
+    if (Number(body.horas) >= 1 && Number(body.horas) <= 24 * 14) { c.horas = Math.round(Number(body.horas)); cambios.push('Horas de prueba: ' + c.horas); }
+    if (body.pasarATodos === true && c.ultima && cmpVersion_(c.ultima, c.estable) > 0) {
+      c.estable = c.ultima; c.historial.push({ v: c.ultima, t: ahora.toISOString(), como: 'el admin la pasó a todos' }); delete c.retenida; cambios.push('Pasó a todos la versión ' + c.ultima);
+    }
+    if (body.fijar !== undefined) {
+      const f = String(body.fijar || '');
+      if (f && !versionValida_(f)) return { status: 'error', error: 'Versión inválida' };
+      c.fijada = f; c.historial.push({ v: f || c.estable, t: ahora.toISOString(), como: f ? 'el admin volvió todos los equipos a esta versión' : 'el admin quitó la vuelta atrás' });
+      cambios.push(f ? 'Volvió todos los equipos a la versión ' + f : 'Quitó la vuelta atrás: cada equipo vuelve a su canal');
+    }
+    guardarCanal_(c); guardarEquiposCanal_(eq);
+    if (cambios.length) try { auditar_(u, 'cambió', 'versiones', cambios); } catch (e) { }
+  }
+  return { status: 'ok', canal: { estable: c.estable || '', ultima: c.ultima || '', fijada: c.fijada || '', frenada: !!c.frenada, horas: c.horas, retenida: c.retenida || null, vistas: c.vistas, historial: c.historial, prueba: c.prueba, hayPrueba: hayPrueba_(c) }, equipos: eq, ahora: ahora.toISOString() };
+}
+
 // Envoltorios: si doGet/doPost fallan, el error queda anotado en BD_Errores y se vuelve a lanzar igual que antes
 // (así los equipos lo tratan como siempre: lo que no se guardó queda pendiente y se reintenta).
 function doGet(e) {
@@ -3203,12 +3333,15 @@ function doPostInterno_(e) {
   const cuenta = accionCuenta(body);
   if (cuenta) return respuesta(cuenta);
   if (body.action === 'errReportar') return respuesta(accionErrores(body.token ? usuarioDeToken(body.token) : null, body));
+  if (body.action === 'canal') return respuesta(accionCanal_(body.token ? usuarioDeToken(body.token) : null, body));
 
   const u = usuarioDeToken(body.token);
   if (!u) return respuesta({ status: 'error', error: 'auth', authRequired: true });
 
   const err = accionErrores(u, body);
   if (err) return respuesta(err);
+  const can = accionCanalAdmin_(u, body);
+  if (can) return respuesta(can);
   const ia = accionIA(u, body);
   if (ia) return respuesta(ia);
   const msg = accionMensajeria(u, body);

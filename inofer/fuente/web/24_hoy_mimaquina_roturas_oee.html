@@ -93,7 +93,7 @@
           o.montada = { maq: m, desde: ahora, por }; o.modificadoAt = ahora; cambio = true;
           if (o.status === 'Pendiente' || !o.status) o.status = 'En Proceso';
         }
-        if (cambio) { try { saveProductionOrders(); } catch (e) { } }
+        if (cambio) { try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P24 ponerOp'); } }
         return o;
       }
       window.inoferPonerOp = ponerOp;
@@ -202,7 +202,7 @@
       // ---------------------------------------------------------------------------------
       const MIMAQ_KEY = 'tablero_inyectoras_mimaquina_v1';
       const miMaq = () => { try { return localStorage.getItem(MIMAQ_KEY) || ''; } catch (e) { return ''; } };
-      function fijarMaq(m) { try { if (m) localStorage.setItem(MIMAQ_KEY, m); else localStorage.removeItem(MIMAQ_KEY); } catch (e) { } botonVolver(); }
+      function fijarMaq(m) { try { if (m) localStorage.setItem(MIMAQ_KEY, m); else localStorage.removeItem(MIMAQ_KEY); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P24 fijarMaq'); } botonVolver(); }
       function elegirMaq() {
         const w = modalBase('📱 Usar este equipo como tablet de máquina', `<p class="text-xs text-slate-400">Este equipo va a mostrar siempre la pantalla de la máquina elegida: la orden que está corriendo, cuánto falta y botones grandes para cargar el turno o avisar una rotura. Se puede cambiar o salir cuando quieras.</p>
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-5">${MAQS().map(m => `<button type="button" class="mm-elegir rounded-2xl border-2 ${m === miMaq() ? 'border-amber-400 bg-amber-500/15' : 'border-slate-700 bg-slate-950'} px-3 py-4 text-2xl font-black text-amber-300" data-m="${m}">${m}</button>`).join('')}</div>
@@ -337,7 +337,7 @@
             try {
               const mot = motivo === 'Otro' ? 'Otro problema' : motivo;
               const d = await api({ action: 'avisarRotura', maquina: maq, motivo: mot, descripcion: w.querySelector('#arDesc').value.trim(), parada: molde ? false : w.querySelector('#arParo').checked, tipo: molde ? 'molde' : 'maquina', ordId: ord ? ord.id : '', pieza: ord ? ord.part : '', ordNumber: ord ? (ord.ordNumber || '') : '', foto });
-              try { lastLocalChangeAt = 0; pendingCloudOps = 0; if (d.modules) applyCloudModules(d.modules); } catch (er) { }
+              try { lastLocalChangeAt = 0; pendingCloudOps = 0; if (d.modules) applyCloudModules(d.modules); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P24 pintarQue'); }
               let extra = '';
               if (ord && window.inoferDetenerPorRotura) { const r = inoferDetenerPorRotura(ord.id, { motivo: 'Rotura de molde: ' + String(mot).replace(/^\d+\s*-\s*/, ''), roturaId: d.roturaId || '' }); extra = ` · OP ${ord.ordNumber || ''} fuera del Gantt${r && r.total ? ` (${r.total.toLocaleString('es-AR')} piezas)` : ''}; la ${maq} sigue disponible`; }
               w.remove(); showToast(`📣 Listo: se avisó la rotura de la ${maq}${extra}`); pintarTodo();
@@ -378,7 +378,7 @@
           const habilitar = rr.tipo === 'molde' ? true : confirm('¿La máquina ya puede volver a trabajar?\n\nAceptar = sí, habilitarla en el Gantt · Cancelar = dejarla fuera de servicio');
           if (rr.tipo === 'molde') showToast('Para que la orden vuelva a la producción, programá la pieza de nuevo en el Gantt');
           b.disabled = true;
-          try { const d = await api({ action: 'roturaResolver', id: b.dataset.id, nota, habilitar }); try { lastLocalChangeAt = 0; pendingCloudOps = 0; if (d.modules) applyCloudModules(d.modules); } catch (er) { } showToast('✓ Rotura cerrada'); pintarTodo(); }
+          try { const d = await api({ action: 'roturaResolver', id: b.dataset.id, nota, habilitar }); try { lastLocalChangeAt = 0; pendingCloudOps = 0; if (d.modules) applyCloudModules(d.modules); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P24 seccionRoturas'); } showToast('✓ Rotura cerrada'); pintarTodo(); }
           catch (er) { b.disabled = false; showToast(er.message); }
         }
         if (e.target.closest && e.target.closest('#mmCargar')) { const m = miMaq(), o = ordenActual(m); inoferCargaRapida.abrir({ maq: m, ordId: o ? o.id : '' }); }
@@ -420,7 +420,7 @@
         try { if ($('viewMiMaq') && !$('viewMiMaq').classList.contains('hidden')) renderMiMaq(); } catch (e) { console.error(e); }
         try { seccionRoturas(); } catch (e) { console.error(e); }
         try { oeeTablero(); } catch (e) { console.error(e); }
-        try { botonCarga(); botonVolver(); } catch (e) { }
+        try { botonCarga(); botonVolver(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P24 pintarTodo'); }
       }
       let primera = true;
       function alIngresar() {
@@ -428,7 +428,7 @@
         primera = false;
         const pantalla = sesion().permisos && sesion().permisos.detalle && sesion().permisos.detalle.pantalla && !esAdmin();
         if (pantalla) return;
-        let q = null; try { q = sessionStorage.getItem('inoferQrPend'); } catch (e) { }
+        let q = null; try { q = sessionStorage.getItem('inoferQrPend'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P24 alIngresar'); }
         if (q) return;
         setTimeout(() => {
           if (miMaq() && can('ordenes', 'view')) switchTab('mimaq');
@@ -438,14 +438,14 @@
       function iniciar() {
         crearVista('Hoy'); crearVista('MiMaq'); instalarTabs();
         // con ?mimaquina=200V el equipo queda fijo a esa máquina
-        try { const p = new URLSearchParams(location.search); const m = p.get('mimaquina'); if (m) { fijarMaq(m.toUpperCase()); p.delete('mimaquina'); history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '')); } } catch (e) { }
+        try { const p = new URLSearchParams(location.search); const m = p.get('mimaquina'); if (m) { fijarMaq(m.toUpperCase()); p.delete('mimaquina'); history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '')); } } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P24 iniciar'); }
         if (typeof window.inoferApplyPermissions === 'function' && !window.inoferApplyPermissions.__hoy) {
-          const ap = window.inoferApplyPermissions; const f = function () { const r = ap.apply(this, arguments); try { alIngresar(); pintarTodo(); } catch (e) { } return r; }; Object.assign(f, ap); f.__hoy = true; window.inoferApplyPermissions = f;
+          const ap = window.inoferApplyPermissions; const f = function () { const r = ap.apply(this, arguments); try { alIngresar(); pintarTodo(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P24 f'); } return r; }; Object.assign(f, ap); f.__hoy = true; window.inoferApplyPermissions = f;
         }
         if (typeof window.switchTab === 'function') { const sw = window.switchTab; if (!sw.__hoy2) { const f = function () { const r = sw.apply(this, arguments); setTimeout(pintarTodo, 50); return r; }; Object.assign(f, sw); f.__hoy2 = true; window.switchTab = f; } }
         setInterval(() => { if (!document.hidden) pintarTodo(); }, 15000);
         setTimeout(() => { alIngresar(); pintarTodo(); }, 1500);
-        try { const mo = new MutationObserver(() => { if ($('viewMant') && !$('viewMant').classList.contains('hidden') && !$('mantRoturas')) seccionRoturas(); }); const vm = $('viewMant'); if (vm) mo.observe(vm, { childList: true }); } catch (e) { }
+        try { const mo = new MutationObserver(() => { if ($('viewMant') && !$('viewMant').classList.contains('hidden') && !$('mantRoturas')) seccionRoturas(); }); const vm = $('viewMant'); if (vm) mo.observe(vm, { childList: true }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P24 f#2'); }
         if (typeof window.saveProductionOrders === 'function' && !window.saveProductionOrders.__hoy) { const sp = window.saveProductionOrders; const f = function () { const r = sp.apply(this, arguments); setTimeout(pintarTodo, 50); return r; }; Object.assign(f, sp); f.__hoy = true; window.saveProductionOrders = f; }
         if (typeof window.renderMainSpeedometer === 'function' && !window.renderMainSpeedometer.__hoy) { const rm = window.renderMainSpeedometer; const f = function () { const r = rm.apply(this, arguments); setTimeout(oeeTablero, 0); return r; }; f.__hoy = true; window.renderMainSpeedometer = f; }
       }

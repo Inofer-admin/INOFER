@@ -17,7 +17,7 @@
       const fHora = iso => { try { const d = new Date(iso); return d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return iso || ''; } };
       const PANTALLA = { viewHoy: 'Hoy', viewMiMaq: 'Mi máquina', viewDashboard: 'Tablero', viewRecords: 'Historial', viewSimulator: 'Calculadora', viewOrders: 'Órdenes', viewGantt: 'Gantt', viewAi: 'IA', viewKpi: 'Indicadores', viewPapelera: 'Papelera', viewCalidad: 'Calidad', viewMant: 'Mantenimiento', viewStock: 'Stock', viewAud: 'Registro de cambios' };
       const nomPantalla = v => PANTALLA[v] || String(v || '').replace(/^view/, '');
-      const ORIGEN = { pantalla: '🖥️ Pantalla', promesa: '🖥️ Pantalla (espera)', aviso: '📝 Anotado', servidor: '☁️ Servidor' };
+      const ORIGEN = { pantalla: '🖥️ Pantalla', promesa: '🖥️ Pantalla (espera)', aviso: '📝 Anotado', tapado: '🤐 Atrapado en silencio', servidor: '☁️ Servidor' };
 
       // ---------- aviso en la 🔔 ----------
       let nuevos = 0, ultimo = '', falla = null;

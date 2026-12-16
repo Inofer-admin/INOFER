@@ -5,7 +5,7 @@
     // =====================================================================
     const INOFER_PISTONES_KEY = 'tablero_inyectoras_pistones_v1';
     let inoferPistones = { maquinas: {}, horasCambio: 2 };
-    try { const g = JSON.parse(localStorage.getItem(INOFER_PISTONES_KEY) || 'null'); if (g && typeof g === 'object') inoferPistones = Object.assign({ maquinas: {}, horasCambio: 2 }, g); } catch (e) { }
+    try { const g = JSON.parse(localStorage.getItem(INOFER_PISTONES_KEY) || 'null'); if (g && typeof g === 'object') inoferPistones = Object.assign({ maquinas: {}, horasCambio: 2 }, g); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05'); }
 
     function inoferPistonesCfg() { return inoferPistones; }
     // Solo estas máquinas cambian de pistón; la H50 y la Z30 tienen un pistón único
@@ -39,8 +39,8 @@
       return !d.length || d.includes(Number(mm)); // sin lista cargada = no se restringe
     }
     function inoferGuardarPistones() {
-      try { localStorage.setItem(INOFER_PISTONES_KEY, JSON.stringify(inoferPistones)); } catch (e) { }
-      try { pushCloudModuleState('pistones', inoferPistones); } catch (e) { }
+      try { localStorage.setItem(INOFER_PISTONES_KEY, JSON.stringify(inoferPistones)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05 inoferGuardarPistones'); }
+      try { pushCloudModuleState('pistones', inoferPistones); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05 inoferGuardarPistones#2'); }
     }
 
     // Recibir cambios de la nube
@@ -51,11 +51,11 @@
         try {
           if (mods && mods.pistones && typeof mods.pistones === 'object' && JSON.stringify(mods.pistones) !== JSON.stringify(inoferPistones)) {
             inoferPistones = Object.assign({ maquinas: {}, horasCambio: 2 }, mods.pistones);
-            try { localStorage.setItem(INOFER_PISTONES_KEY, JSON.stringify(inoferPistones)); } catch (e) { }
+            try { localStorage.setItem(INOFER_PISTONES_KEY, JSON.stringify(inoferPistones)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05 inoferGuardarPistones#3'); }
             const a = document.activeElement;
-            if (!(a && a.classList && a.classList.contains('inofer-piston-cfg'))) { try { inoferRenderPanelPistones(); inoferRevisarPistones(); } catch (e) { } }
+            if (!(a && a.classList && a.classList.contains('inofer-piston-cfg'))) { try { inoferRenderPanelPistones(); inoferRevisarPistones(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05 inoferGuardarPistones#4'); } }
           }
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05 inoferGuardarPistones#5'); }
         return out;
       };
     }
@@ -98,7 +98,7 @@
       if (box.__inoferHtml === html) return;
       box.__inoferHtml = html; box.innerHTML = html;
       box.open = abierto;
-      try { inoferLockControls(); } catch (e) { }
+      try { inoferLockControls(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05 inoferRenderPanelPistones'); }
     }
     document.addEventListener('change', ev => {
       const el = ev.target;
@@ -156,7 +156,7 @@
         // movimientos por número tocado, y cada uno obligaba a recalcular los estilos de toda la pantalla (~8.000 elementos).
         const panel = document.getElementById('inoferPanelPistones'), gv = document.getElementById('viewGantt');
         if (panel && gv && panel.parentElement === gv && gv.firstElementChild !== panel) gv.insertBefore(panel, gv.firstChild);
-      } catch (e) { }
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05 inoferRevisarPistones'); }
     }
 
     // ---------- carga manual: no dejar una pieza en una máquina sin su pistón
@@ -188,14 +188,14 @@
     if (typeof _inoferRenderGanttPis === 'function') {
       window.renderGanttView = function () {
         const r = _inoferRenderGanttPis.apply(this, arguments);
-        try { inoferRenderPanelPistones(); inoferRevisarPistones(); } catch (e) { }
+        try { inoferRenderPanelPistones(); inoferRevisarPistones(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05 inoferRevisarPistones#2'); }
         return r;
       };
     }
     const _inoferSaveGanttPis = window.saveGanttWeeks;
     if (typeof _inoferSaveGanttPis === 'function') {
-      window.saveGanttWeeks = function () { const r = _inoferSaveGanttPis.apply(this, arguments); try { inoferRevisarPistones(); } catch (e) { } return r; };
+      window.saveGanttWeeks = function () { const r = _inoferSaveGanttPis.apply(this, arguments); try { inoferRevisarPistones(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05 inoferRevisarPistones#3'); } return r; };
     }
-    window.addEventListener('DOMContentLoaded', () => { setTimeout(() => { try { inoferRenderPanelPistones(); inoferRevisarPistones(); } catch (e) { } }, 400); });
+    window.addEventListener('DOMContentLoaded', () => { setTimeout(() => { try { inoferRenderPanelPistones(); inoferRevisarPistones(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P05 inoferRevisarPistones#4'); } }, 400); });
   </script>
 

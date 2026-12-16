@@ -61,7 +61,7 @@
             </div>
             <div class="lg:col-span-3">${top.length ? `<div class="mb-1 text-[11px] font-bold text-slate-400">Piezas que más facturan</div><div class="relative" style="height:${Math.max(120, top.length * 30)}px"><canvas id="gfCanvas"></canvas></div>` : '<div class="py-6 text-center text-xs text-slate-500">No hay piezas con precio programadas en esta semana.</div>'}</div>
           </div>`;
-        try { if (grafico) grafico.destroy(); } catch (e) { }
+        try { if (grafico) grafico.destroy(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P25 render'); }
         grafico = null;
         if (cerrada) return;
         const cv = $('gfCanvas');

@@ -15,7 +15,7 @@
       const hoy = () => isoD(new Date());
       const sumar = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoD(d); };
       const fF = iso => { const p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : iso; };
-      const toast = m => { try { showToast(m); } catch (e) { } };
+      const toast = m => { try { showToast(m); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 toast'); } };
       const ordenes = () => (typeof productionOrders !== 'undefined' && Array.isArray(productionOrders) ? productionOrders : []);
       const ROTURA = 'Detenida por rotura';
       const ESTADOS = [
@@ -50,7 +50,7 @@
           if (!window.inoferDetenerPorRotura) { toast('No se pudo detener la orden'); return null; }
           const r = inoferDetenerPorRotura(o.id, { motivo: opc.motivo || 'Rotura de molde (marcado a mano)' });
           o.estadoHist = (o.estadoHist || []).concat([{ de: antes, a: ROTURA, at: new Date().toISOString(), por: quien(), motivo: opc.motivo || '' }]);
-          try { saveProductionOrders(); } catch (e) { }
+          try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 cambiar'); }
           return r;
         }
         const at = new Date().toISOString(), f = hoy();
@@ -63,8 +63,8 @@
           const obj = Number(o.qtyTarget) || 0, ok = hechas(o), falta = Math.max(0, obj - ok);
           if (opc.sacarGantt && window.inoferQuitarDelGantt) {
             const m = maqDe(o);
-            if (m) { try { res.quitado = inoferQuitarDelGantt(o.part, m, opc.desde || f).total || 0; } catch (e) { } }
-            if (res.quitado) { try { saveGanttWeeks(); } catch (e) { } }
+            if (m) { try { res.quitado = inoferQuitarDelGantt(o.part, m, opc.desde || f).total || 0; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 cambiar#2'); } }
+            if (res.quitado) { try { saveGanttWeeks(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 cambiar#3'); } }
           }
           o.cierreManual = falta > 0 ? {
             fecha: f, at, por: quien(), motivo: opc.motivo || 'Decisión interna', hechas: ok, objetivo: obj, falta,
@@ -81,16 +81,16 @@
         }
         o.status = nuevo; o.modificadoAt = at; o.modificadoPor = quien();
         o.estadoHist = (o.estadoHist || []).concat([{ de: antes, a: nuevo, at, por: quien(), motivo: opc.motivo || '' }]);
-        try { saveProductionOrders(); } catch (e) { }
+        try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 cambiar#4'); }
         refrescar();
         return res;
       }
       window.inoferCambiarEstadoOrden = cambiar;
 
       function refrescar() {
-        try { renderProductionOrdersView(); } catch (e) { }
-        try { if (typeof renderGanttView === 'function' && document.getElementById('viewGantt') && !document.getElementById('viewGantt').classList.contains('hidden')) renderGanttView(); } catch (e) { }
-        try { const s = $('ord_status'); const o = typeof getActiveOrder === 'function' ? getActiveOrder() : null; if (s && o) s.value = o.status || 'En Proceso'; } catch (e) { }
+        try { renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 refrescar'); }
+        try { if (typeof renderGanttView === 'function' && document.getElementById('viewGantt') && !document.getElementById('viewGantt').classList.contains('hidden')) renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 refrescar#2'); }
+        try { const s = $('ord_status'); const o = typeof getActiveOrder === 'function' ? getActiveOrder() : null; if (s && o) s.value = o.status || 'En Proceso'; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 refrescar#3'); }
       }
 
       // ---------- ventana ----------
@@ -237,19 +237,19 @@
       function envolver() {
         if (typeof window.renderProductionOrdersView === 'function' && !window.renderProductionOrdersView.__estadoOP) {
           const orig = window.renderProductionOrdersView;
-          const f = function () { const r = orig.apply(this, arguments); try { decorarDetalle(); decorarLista(); } catch (e) { } return r; };
+          const f = function () { const r = orig.apply(this, arguments); try { decorarDetalle(); decorarLista(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 f'); } return r; };
           Object.assign(f, orig); f.__estadoOP = true; window.renderProductionOrdersView = f;
-          try { renderProductionOrdersView = f; } catch (e) { }
+          try { renderProductionOrdersView = f; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 f#2'); }
         }
       }
       // la lista se redibuja sola (filtros, búsqueda): se decora cuando cambia
       function observar() {
         const cont = $('inoferOrdenesLista'); if (!cont || cont.__estadoOP) return;
         cont.__estadoOP = true;
-        new MutationObserver(() => { try { decorarLista(); } catch (e) { } }).observe(cont, { childList: true });
+        new MutationObserver(() => { try { decorarLista(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 observar'); } }).observe(cont, { childList: true });
         decorarLista();
       }
-      function iniciar() { try { envolver(); observar(); decorarDetalle(); } catch (e) { } }
+      function iniciar() { try { envolver(); observar(); decorarDetalle(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 iniciar'); } }
       setInterval(iniciar, 3000);
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 500)); else setTimeout(iniciar, 500);
     })();

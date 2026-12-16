@@ -16,7 +16,7 @@
       const n1 = v => (Math.round((Number(v) || 0) * 10) / 10).toLocaleString('es-AR');
       const aMin = h => { const [a, b] = String(h || '0:0').split(':').map(Number); return (a || 0) * 60 + (b || 0); };
       const horasEntre = (a, b) => ((((aMin(b) - aMin(a)) + 1440) % 1440) || 1440) / 60;
-      const toast = m => { try { showToast(m); } catch (e) { } };
+      const toast = m => { try { showToast(m); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 toast'); } };
       const sesion = () => (typeof inoferSession !== 'undefined' ? inoferSession : null);
       const esAdmin = () => !!(sesion() && sesion().rol === 'admin');
       const can = (a, n) => typeof inoferCan !== 'function' || inoferCan(a, n);
@@ -52,12 +52,12 @@
         avisos: { key: 'tablero_inyectoras_avisos_v1', def: () => ({ ignorados: {} }) },
         informes: { key: 'tablero_inyectoras_informes_v1', def: () => ({ emails: [], activo: true }) }
       };
-      Object.keys(MOD).forEach(k => { let v = null; try { v = JSON.parse(localStorage.getItem(MOD[k].key) || 'null'); } catch (e) { } MOD[k].val = v && typeof v === 'object' ? Object.assign(MOD[k].def(), v) : MOD[k].def(); MOD[k].cambio = 0; });
+      Object.keys(MOD).forEach(k => { let v = null; try { v = JSON.parse(localStorage.getItem(MOD[k].key) || 'null'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 catDeCodigo'); } MOD[k].val = v && typeof v === 'object' ? Object.assign(MOD[k].def(), v) : MOD[k].def(); MOD[k].cambio = 0; });
       const D = k => MOD[k].val;
       window.inoferModLocal = k => (MOD[k] ? MOD[k].val : null);
       function guardarMod(k, subir) {
-        try { localStorage.setItem(MOD[k].key, JSON.stringify(MOD[k].val)); } catch (e) { }
-        if (subir !== false) { MOD[k].cambio = Date.now(); try { pushCloudModuleState(k, MOD[k].val); } catch (e) { } }
+        try { localStorage.setItem(MOD[k].key, JSON.stringify(MOD[k].val)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 guardarMod'); }
+        if (subir !== false) { MOD[k].cambio = Date.now(); try { pushCloudModuleState(k, MOD[k].val); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 guardarMod#2'); } }
       }
       const RENDER = {};
       function recibirMods(mods) {
@@ -68,7 +68,7 @@
           if (JSON.stringify(mods[k]) === JSON.stringify(MOD[k].val)) return;
           MOD[k].val = Object.assign(MOD[k].def(), mods[k]); guardarMod(k, false);
           const a = document.activeElement;
-          if (!(a && a.closest && a.closest('.inofer-planta-form'))) { try { (RENDER[k] || []).forEach(f => f()); } catch (e) { } }
+          if (!(a && a.closest && a.closest('.inofer-planta-form'))) { try { (RENDER[k] || []).forEach(f => f()); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 recibirMods'); } }
         });
         programarAvisos();
       }
@@ -80,7 +80,7 @@
       let pend = {};
       try { pend = JSON.parse(localStorage.getItem(PEND_KEY) || '{}') || {}; } catch (e) { pend = {}; }
       Object.keys(pend).forEach(k => { pend[k].estado = 'error'; });
-      const guardarPend = () => { try { const o = {}; Object.keys(pend).forEach(k => { if (pend[k].estado === 'error') o[k] = { data: pend[k].data, at: pend[k].at }; }); localStorage.setItem(PEND_KEY, JSON.stringify(o)); } catch (e) { } };
+      const guardarPend = () => { try { const o = {}; Object.keys(pend).forEach(k => { if (pend[k].estado === 'error') o[k] = { data: pend[k].data, at: pend[k].at }; }); localStorage.setItem(PEND_KEY, JSON.stringify(o)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 guardarPend'); } };
       let avisoOffline = 0;
       window.inoferModPendiente = function (k, data, estado) {
         if (estado === 'enviando') { pend[k] = { data, at: Date.now(), estado: 'enviando' }; }
@@ -93,8 +93,8 @@
       };
       function reintentar() {
         if (!enNube() || navigator.onLine === false) return;
-        Object.keys(pend).forEach(k => { if (pend[k].estado === 'error') { try { pushCloudModuleState(k, pend[k].data); } catch (e) { } } });
-        try { if (window.inoferPartesPendientes && inoferPartesPendientes()) fetchCloudRecords(true); } catch (e) { }
+        Object.keys(pend).forEach(k => { if (pend[k].estado === 'error') { try { pushCloudModuleState(k, pend[k].data); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 reintentar'); } } });
+        try { if (window.inoferPartesPendientes && inoferPartesPendientes()) fetchCloudRecords(true); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 reintentar#2'); }
       }
       setInterval(reintentar, 20000);
       window.addEventListener('online', () => { setTimeout(reintentar, 800); ui(); toast('🌐 Volvió internet: subiendo lo que quedó pendiente…'); });
@@ -122,7 +122,7 @@
           if (mods && typeof mods === 'object') {
             const ks = Object.keys(pend);
             if (ks.length) { mods = Object.assign({}, mods); ks.forEach(k => { delete mods[k]; }); }
-            try { recibirMods(mods); } catch (e) { }
+            try { recibirMods(mods); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 f'); }
           }
           return am.apply(this, [mods].concat([].slice.call(arguments, 1)));
         };
@@ -201,11 +201,11 @@
             p.delete('maq'); p.delete('op');
             history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '') + location.hash);
           }
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 svgQr'); }
       })();
       let qrTimer = null;
       function resolverQr() {
-        let q = null; try { q = JSON.parse(sessionStorage.getItem('inoferQrPend') || 'null'); } catch (e) { }
+        let q = null; try { q = JSON.parse(sessionStorage.getItem('inoferQrPend') || 'null'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 resolverQr'); }
         if (!q || !sesion() || !window.inoferCargaRapida) return;
         if (!can('ordenes', 'edit')) { sessionStorage.removeItem('inoferQrPend'); toast('Tu usuario no puede cargar producción'); return; }
         let o = null;
@@ -319,7 +319,7 @@
         Object.keys(TABS).forEach(k => {
           const T = TABS[k], vis = !!sesion() && T.visible();
           T.btn.classList.toggle('hidden', !vis);
-          if (!vis && !T.view.classList.contains('hidden')) { T.view.classList.add('hidden'); try { switchTab('dashboard'); } catch (e) { } }
+          if (!vis && !T.view.classList.contains('hidden')) { T.view.classList.add('hidden'); try { switchTab('dashboard'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 aplicarVisibilidad'); } }
         });
         const qb = $('crQrBtn'); if (qb) qb.classList.toggle('hidden', !(esAdmin() || puedeK('ord_crear') && can('ordenes', 'edit')));
         montarAvisos(); programarAvisos();
@@ -420,15 +420,15 @@
         if (!sesion()) return L;
         if (avisosCarga()) turnosSinCargar().forEach(x => L.push({ id: 'c-' + x.key, ico: '⏰', color: 'amber', txt: `Falta cargar el turno <b>${esc(x.t.nombre)}</b> de la <b>${esc(x.m)}</b> · ${fDia(x.fecha)}`, sub: 'Estaba programada en el Gantt', acciones: [['cargar', 'Cargar'], ['ignorar', 'No se trabajó']], x }));
         if (verMant()) preventivosPendientes().forEach(x => L.push({ id: 'p-' + x.p.id, ico: '🔧', color: x.falta != null && x.falta < 0 ? 'rose' : 'sky', txt: `Preventivo <b>${esc(x.p.tarea)}</b> · ${esc(x.p.maquina)}`, sub: x.falta == null ? 'Nunca registrado' : (x.falta < 0 ? `Vencido hace ${-x.falta} día${x.falta < -1 ? 's' : ''}` : (x.falta === 0 ? 'Vence hoy' : `Vence en ${x.falta} día${x.falta > 1 ? 's' : ''} (${fFecha(x.prox)})`)), acciones: [['mant', 'Ver']] }));
-        if (verStock()) { try { calcStock().materiales.forEach(s => { if (s.alerta) L.push({ id: 's-' + s.nombre, ico: '📦', color: s.nivel === 'rojo' ? 'rose' : 'amber', txt: `<b>${esc(s.nombre)}</b>: ${esc(s.alerta)}`, sub: s.stock != null ? `Stock ${n0(s.stock)} kg` : '', acciones: [['stock', 'Ver']] }); }); } catch (e) { } }
-        (window.inoferAvisosExtra || []).forEach(f => { try { (f() || []).forEach(x => L.push(x)); } catch (e) { } });
+        if (verStock()) { try { calcStock().materiales.forEach(s => { if (s.alerta) L.push({ id: 's-' + s.nombre, ico: '📦', color: s.nivel === 'rojo' ? 'rose' : 'amber', txt: `<b>${esc(s.nombre)}</b>: ${esc(s.alerta)}`, sub: s.stock != null ? `Stock ${n0(s.stock)} kg` : '', acciones: [['stock', 'Ver']] }); }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 calcularAvisos'); } }
+        (window.inoferAvisosExtra || []).forEach(f => { try { (f() || []).forEach(x => L.push(x)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 calcularAvisos#2'); } });
         if (esAdmin()) {
           const P = porcentajes();
           if (P.max >= 70) L.push({ id: 'esp', ico: '💾', color: P.max >= 85 ? 'rose' : 'amber', txt: `Espacio de almacenamiento al <b>${n1(P.max)}%</b>`, sub: P.loc >= P.cel && P.loc >= P.prp ? 'En este equipo: conviene archivar órdenes viejas' : 'En la nube: conviene archivar órdenes viejas', acciones: [['almacen', 'Ver']] });
         }
         if (verInforme() && enNube()) {
           const dow = new Date().getDay(), lun = lunesDe(hoyIso()), sem = masDias(lun, -7);
-          let visto = ''; try { visto = localStorage.getItem('tablero_inyectoras_informe_visto_v1') || ''; } catch (e) { }
+          let visto = ''; try { visto = localStorage.getItem('tablero_inyectoras_informe_visto_v1') || ''; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 calcularAvisos#3'); }
           if (dow >= 1 && dow <= 3 && visto !== sem) L.push({ id: 'i-' + sem, ico: '📄', color: 'cyan', txt: `Ya está el <b>informe de la semana pasada</b>`, sub: `Del ${fFecha(sem)} al ${fFecha(masDias(sem, 6))}`, acciones: [['informe', 'Ver informe']] });
         }
         return L;
@@ -977,7 +977,7 @@
       function imprimirHtml(html) {
         const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(fr);
         const doc = fr.contentWindow.document; doc.open(); doc.write(html); doc.close();
-        setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { } setTimeout(() => fr.remove(), 4000); }, 400);
+        setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 imprimirHtml'); } setTimeout(() => fr.remove(), 4000); }, 400);
       }
       function imprimirFardos(pre) {
         pre = pre || {};
@@ -1033,7 +1033,7 @@
           if (f && e.target.classList.contains('st-forigen')) { const nuevo = e.target.value === 'nuevo'; f.querySelector('.st-fan').required = nuevo; f.querySelector('.st-fan-lbl').textContent = nuevo ? 'N° de análisis' : 'N° de análisis / lote (opcional)'; f.querySelector('.st-fnota-lbl').textContent = nuevo ? 'Proveedor / remito' : 'De qué se recuperó (coladas, scrap…)'; }
           if (e.target.classList.contains('st-rmat')) { stockForm = { tipo: 'retiro', clave: e.target.value }; renderStock(); }
         });
-        v.addEventListener('input', e => { if (e.target.id === 'stBuscar') { stockBuscar = e.target.value; const pos = e.target.selectionStart; renderStock(); const i = $('stBuscar'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (er) { } } } });
+        v.addEventListener('input', e => { if (e.target.id === 'stBuscar') { stockBuscar = e.target.value; const pos = e.target.selectionStart; renderStock(); const i = $('stBuscar'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P19 g'); } } } });
         v.addEventListener('change', e => {
           const el = e.target; if (!el.classList.contains('st-min') || !editStock()) return;
           const S = D('stock'); S[el.dataset.g] = S[el.dataset.g] || {}; const d = S[el.dataset.g][el.dataset.k] = S[el.dataset.g][el.dataset.k] || { movimientos: [] };
@@ -1117,7 +1117,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
         const TIPOS_INF = [['prod', '📊 Producción'], ['mant', '🔧 Mantenimiento'], ['ord', '📋 Órdenes']];
         let tipoInf = 'prod';
         // (10/12/2026) 💡 acciones de mejora: se eligen acá (se recuerda en este equipo); el mail automático NO las lleva salvo que se tilde en ⚙️
-        let verIdeas = true; try { verIdeas = localStorage.getItem('inofer_informe_ideas_v1') !== '0'; } catch (e) { }
+        let verIdeas = true; try { verIdeas = localStorage.getItem('inofer_informe_ideas_v1') !== '0'; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 abrirInforme'); }
         const pintarIdeasBtn = () => { const b = document.getElementById('infIdeasBtn'); if (!b) return; b.classList.toggle('hidden', tipoInf !== 'prod'); b.textContent = '💡 Acciones de mejora: ' + (verIdeas ? 'SÍ' : 'NO'); b.classList.toggle('bg-amber-500/20', verIdeas); };
         const tipoCfg = t => t === 'prod' ? { emails: cfg.emails || [], activo: cfg.activo !== false, dia: hor.dia, hora: hor.hora } : Object.assign({ emails: [], activo: true, dia: hor.dia, hora: hor.hora, igual: true }, (cfg.tipos || {})[t] || {});
         const selDia = (id, v) => `<select id="${id}" class="inofer-planta-form ${INP} mt-1 block w-full">${DIAS_INF.map((d, i) => `<option value="${i}" ${Number(v) === i ? 'selected' : ''}>${d}</option>`).join('')}</select>`;
@@ -1156,7 +1156,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
           const fr = w.querySelector('#infFrame');
           fr.srcdoc = '<p style="font-family:Arial;padding:20px;color:#475569">Armando el informe…</p>';
           pintarIdeasBtn();
-          try { actual = await api({ action: 'informeSemanal', semana: l, tipo: tipoInf, ideas: tipoInf === 'prod' && verIdeas }); fr.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:16px;background:#fff}@media print{body{margin:0}}</style></head><body>' + actual.html + '</body></html>'; try { localStorage.setItem('tablero_inyectoras_informe_visto_v1', l); } catch (e) { } programarAvisos(); }
+          try { actual = await api({ action: 'informeSemanal', semana: l, tipo: tipoInf, ideas: tipoInf === 'prod' && verIdeas }); fr.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:16px;background:#fff}@media print{body{margin:0}}</style></head><body>' + actual.html + '</body></html>'; try { localStorage.setItem('tablero_inyectoras_informe_visto_v1', l); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 cargar'); } programarAvisos(); }
           catch (e) { fr.srcdoc = '<p style="font-family:Arial;padding:20px;color:#b91c1c">No se pudo armar el informe: ' + esc(e.message) + '</p>'; }
         };
         w.addEventListener('change', e => { if (e.target.id === 'infSem') cargar(e.target.value); });
@@ -1167,7 +1167,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
           if (id === 'infPrint') { try { const f = w.querySelector('#infFrame'); f.contentWindow.focus(); f.contentWindow.print(); } catch (er) { toast('No se pudo imprimir'); } }
           if (id === 'infWa' && actual) window.open('https://wa.me/?text=' + encodeURIComponent(actual.texto), '_blank');
           if (id === 'infCopy' && actual) { try { await navigator.clipboard.writeText(actual.texto); toast('Resumen copiado'); } catch (er) { toast('No se pudo copiar'); } }
-          if (id === 'infIdeasBtn') { verIdeas = !verIdeas; try { localStorage.setItem('inofer_informe_ideas_v1', verIdeas ? '1' : '0'); } catch (er) { } cargar(w.querySelector('#infSem').value); return; }
+          if (id === 'infIdeasBtn') { verIdeas = !verIdeas; try { localStorage.setItem('inofer_informe_ideas_v1', verIdeas ? '1' : '0'); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P19 cargar#2'); } cargar(w.querySelector('#infSem').value); return; }
           if (id === 'infEnviar') {
             const c = D('informes'); const ct = tipoInf === 'prod' ? c : ((c.tipos || {})[tipoInf] || {}); const emails = (ct.emails || []).filter(x => /@/.test(x));
             const nomT = (TIPOS_INF.find(x => x[0] === tipoInf) || [])[1] || '';
@@ -1304,7 +1304,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
             const nom = k.replace(/^tablero_inyectoras_/, '').replace(/_v\d+$/, '');
             det[nom] = (det[nom] || 0) + n;
           }
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 usoLocal'); }
         return { total, det: Object.entries(det).sort((a, b) => b[1] - a[1]).slice(0, 8) };
       }
       let usoNube = null, usoNubeAt = 0;
@@ -1362,7 +1362,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
             const r = await api({ action: 'respaldoInfo' }); const el = w.querySelector('#almResp'); if (!el) return;
             el.innerHTML = r.ultimo ? `✓ Última copia automática: <b class="text-white">${fFecha(r.ultimo.slice(0, 10))}/${r.ultimo.slice(0, 4)}</b> · ${r.lista.length} guardadas en Drive.${r.lista.slice(0, 5).map(x => ` <a href="${esc(x.url)}" target="_blank" rel="noopener" class="text-cyan-300 underline">${esc(x.nombre.replace('INOFER respaldo ', ''))}</a>`).join(' ·')}`
               : (r.error ? `<span class="text-rose-300">La copia automática dio error: ${esc(r.error)}</span>` : 'La copia diaria automática todavía no está activada. Mientras tanto podés descargar una copia completa cuando quieras.');
-          } catch (e) { }
+          } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 respaldo'); }
         };
         const cargar = async () => {
           pintar(); respaldo();
@@ -1375,7 +1375,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
           if (e.target.id === 'almAuto' || e.target.id === 'almAutoMeses') {
             const activo = !!(w.querySelector('#almAuto') || {}).checked, m = Number((w.querySelector('#almAutoMeses') || {}).value) || 3;
             try { await api({ action: 'archivoAutoConfig', activo, meses: m }); toast(activo ? `✓ Se archivan solas las completadas de hace más de ${m} ${m === 1 ? 'mes' : 'meses'}` : 'Archivo automático apagado'); } catch (er) { toast('No se pudo guardar: ' + er.message); }
-            if (activo) { try { const r = await api({ action: 'archivoAutoRevisar' }); if (r.archivadas) { archRegs = null; try { lastLocalChangeAt = 0; pendingCloudOps = 0; fetchCloudRecords(true); } catch (er) { } toast(`✓ ${r.archivadas} órdenes archivadas`); } } catch (er) { } }
+            if (activo) { try { const r = await api({ action: 'archivoAutoRevisar' }); if (r.archivadas) { archRegs = null; try { lastLocalChangeAt = 0; pendingCloudOps = 0; fetchCloudRecords(true); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P19 cargar#3'); } toast(`✓ ${r.archivadas} órdenes archivadas`); } } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P19 cargar#4'); } }
             usoNube = null; archivadas = null; cargar();
           }
         });
@@ -1388,7 +1388,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
             b.disabled = true; b.textContent = 'Armando la copia…';
             try {
               const d = await (await fetch(cloudApiUrl + (cloudApiUrl.includes('?') ? '&' : '?') + 'action=json&t=' + Date.now() + inoferTokenParam())).json();
-              let arch = []; try { arch = (await api({ action: 'archivoListar' })).archivadas || []; } catch (er) { }
+              let arch = []; try { arch = (await api({ action: 'archivoListar' })).archivadas || []; } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P19 cargar#5'); }
               const copia = { app: 'INOFER', tipo: 'copia completa', fecha: new Date().toISOString(), version: window.inoferVersionActual || '', partes: d.records || [], modulos: d.modules || {}, ordenesArchivadas: arch };
               const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(copia)], { type: 'application/json' })); a.download = 'INOFER_copia_' + hoyIso() + '.json'; a.click();
               toast('✓ Copia descargada: guardala en un lugar seguro');
@@ -1402,14 +1402,14 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
             try {
               const d = await api({ action: 'archivarOrdenes', meses });
               archRegs = null;
-              try { lastLocalChangeAt = 0; pendingCloudOps = 0; fetchCloudRecords(true); } catch (er) { }
+              try { lastLocalChangeAt = 0; pendingCloudOps = 0; fetchCloudRecords(true); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P19 cargar#6'); }
               toast(`✓ ${d.archivadas} órdenes archivadas`);
             } catch (er) { toast('No se pudo archivar: ' + er.message); }
             usoNube = null; archivadas = null; cargar();
           }
           if (b.classList.contains('alm-rest')) {
             b.disabled = true;
-            try { await api({ action: 'archivoRestaurar', id: b.dataset.id }); archRegs = null; try { lastLocalChangeAt = 0; pendingCloudOps = 0; fetchCloudRecords(true); } catch (er) { } toast('✓ La orden volvió a la lista'); }
+            try { await api({ action: 'archivoRestaurar', id: b.dataset.id }); archRegs = null; try { lastLocalChangeAt = 0; pendingCloudOps = 0; fetchCloudRecords(true); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P19 cargar#7'); } toast('✓ La orden volvió a la lista'); }
             catch (er) { toast(er.message); }
             usoNube = null; archivadas = null; cargar();
           }
@@ -1420,19 +1420,19 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
       // Archivo automático: al abrir la app se le pide a la nube que revise (hace algo como mucho una vez por día)
       setTimeout(async function revisarArchivo() {
         if (!sesion() || !enNube()) { setTimeout(revisarArchivo, 60000); return; }
-        try { const r = await api({ action: 'archivoAutoRevisar' }); if (r && r.archivadas) { archRegs = null; try { lastLocalChangeAt = 0; pendingCloudOps = 0; fetchCloudRecords(true); } catch (e) { } } } catch (e) { }
+        try { const r = await api({ action: 'archivoAutoRevisar' }); if (r && r.archivadas) { archRegs = null; try { lastLocalChangeAt = 0; pendingCloudOps = 0; fetchCloudRecords(true); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 setTimeout'); } } } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 setTimeout#2'); }
       }, 25000);
       window.inoferPlantaPerm = { verInforme: () => verInforme() && enNube(), esAdmin };
       window.inoferModGuardar = k => guardarMod(k);
-      window.inoferRenderMant = () => { try { renderMant(); programarAvisos(); } catch (e) { } };
-      window.inoferMarcarNoTrabajo = (m, fecha, turnoNombre) => { const av = D('avisos'); av.ignorados = av.ignorados || {}; av.ignorados[m + '|' + fecha + '|' + turnoNombre] = { por: quien(), at: new Date().toISOString() }; guardarMod('avisos'); try { programarAvisos(); } catch (e) { } };
+      window.inoferRenderMant = () => { try { renderMant(); programarAvisos(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 setTimeout#3'); } };
+      window.inoferMarcarNoTrabajo = (m, fecha, turnoNombre) => { const av = D('avisos'); av.ignorados = av.ignorados || {}; av.ignorados[m + '|' + fecha + '|' + turnoNombre] = { por: quien(), at: new Date().toISOString() }; guardarMod('avisos'); try { programarAvisos(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 setTimeout#4'); } };
       window.inoferPlanificadoEnGantt = (m, fecha) => { try { return planificadoEnGantt(m, fecha); } catch (e) { return false; } };
       // turnos de órdenes archivadas: se piden una vez por sesión y suman en el tablero
       let archRegs = null, archPidiendo = false, archAt = 0;
       function pedirArch() {
         if (archPidiendo || !enNube() || (archRegs && Date.now() - archAt < 30 * 60000)) return;
         archPidiendo = true;
-        api({ action: 'archivoRegistros' }).then(d => { archRegs = d.records || []; archAt = Date.now(); archPidiendo = false; if (archRegs.length) { try { refreshAll(); } catch (e) { } } })
+        api({ action: 'archivoRegistros' }).then(d => { archRegs = d.records || []; archAt = Date.now(); archPidiendo = false; if (archRegs.length) { try { refreshAll(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 pedirArch'); } } })
           .catch(() => { archPidiendo = false; archRegs = archRegs || []; archAt = Date.now(); });
       }
       function instalarArchivoTablero() {
@@ -1468,10 +1468,10 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
           const f = function () { const r = ap.apply(this, arguments); try { montarBotonQr(); montarBotonInforme(); aplicarVisibilidad(); } catch (e) { console.error(e); } return r; };
           f.__planta = true; window.inoferApplyPermissions = f;
         }
-        try { aplicarVisibilidad(); } catch (e) { }
+        try { aplicarVisibilidad(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 f#2'); }
         if (typeof window.saveProductionOrders === 'function' && !window.saveProductionOrders.__planta) {
           const sp = window.saveProductionOrders;
-          const f = function () { const r = sp.apply(this, arguments); programarAvisos(); try { renderStock(); renderMant(); } catch (e) { } return r; };
+          const f = function () { const r = sp.apply(this, arguments); programarAvisos(); try { renderStock(); renderMant(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 f#3'); } return r; };
           f.__planta = true; window.saveProductionOrders = f;
         }
         if (typeof window.renderGanttView === 'function' && !window.renderGanttView.__planta) {
@@ -1484,6 +1484,6 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
         ui();
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 0)); else setTimeout(iniciar, 0);
-      window.addEventListener('load', () => setTimeout(() => { try { iniciar(); } catch (e) { } }, 50));
+      window.addEventListener('load', () => setTimeout(() => { try { iniciar(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 f#4'); } }, 50));
     })();
   </script>

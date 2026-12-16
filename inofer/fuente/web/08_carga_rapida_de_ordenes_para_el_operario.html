@@ -2,7 +2,7 @@
     // ===== Carga rápida de órdenes para el operario en máquina =====
     (function () {
       // En celular el encabezado fijo tapa un tercio de la pantalla: que se desplace con la página
-      try { const stl = document.createElement('style'); stl.textContent = '@media (max-width: 640px){ body > header.sticky{ position: static; } }'; document.head.appendChild(stl); } catch (e) { }
+      try { const stl = document.createElement('style'); stl.textContent = '@media (max-width: 640px){ body > header.sticky{ position: static; } }'; document.head.appendChild(stl); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08'); }
       const $ = id => document.getElementById(id);
       const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const norm = window.inoferNormTxt || (s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim());
@@ -18,7 +18,7 @@
         { id: 'e2', nombre: '2 turnos de 12 h', turnos: [{ nombre: 'Día', ini: '06:00', fin: '18:00' }, { nombre: 'Noche', ini: '18:00', fin: '06:00' }] }
       ] };
       let cfgTurnos = null;
-      try { cfgTurnos = JSON.parse(localStorage.getItem(TURNOS_KEY) || 'null'); } catch (e) { }
+      try { cfgTurnos = JSON.parse(localStorage.getItem(TURNOS_KEY) || 'null'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 esc'); }
       if (!cfgTurnos || !Array.isArray(cfgTurnos.esquemas) || !cfgTurnos.esquemas.length) cfgTurnos = JSON.parse(JSON.stringify(TURNOS_DEF));
       const aMin = h => { const [a, b] = String(h || '0:0').split(':').map(Number); return (a || 0) * 60 + (b || 0); };
       const icono = ini => { const h = aMin(ini) / 60; return h >= 4 && h < 11 ? '🌅' : (h >= 11 && h < 17 ? '☀️' : (h >= 17 && h < 21 ? '🌇' : '🌙')); };
@@ -27,13 +27,13 @@
       // Operarios por máquina (módulo de nube "operarios", lo carga el administrador)
       const OPER_KEY = 'tablero_inyectoras_operarios_v1';
       let cfgOper = null;
-      try { cfgOper = JSON.parse(localStorage.getItem(OPER_KEY) || 'null'); } catch (e) { }
+      try { cfgOper = JSON.parse(localStorage.getItem(OPER_KEY) || 'null'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 turnos'); }
       if (!cfgOper || typeof cfgOper.maquinas !== 'object') cfgOper = { maquinas: {} };
-      function guardarOper(subir) { try { localStorage.setItem(OPER_KEY, JSON.stringify(cfgOper)); } catch (e) { } if (subir) { try { pushCloudModuleState('operarios', cfgOper); } catch (e) { } } }
+      function guardarOper(subir) { try { localStorage.setItem(OPER_KEY, JSON.stringify(cfgOper)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 guardarOper'); } if (subir) { try { pushCloudModuleState('operarios', cfgOper); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 guardarOper#2'); } } }
       const operariosDe = m => (cfgOper.maquinas[m] || []).filter(Boolean);
       function guardarTurnos(subir) {
-        try { localStorage.setItem(TURNOS_KEY, JSON.stringify(cfgTurnos)); } catch (e) { }
-        if (subir) { try { pushCloudModuleState('turnos', cfgTurnos); } catch (e) { } }
+        try { localStorage.setItem(TURNOS_KEY, JSON.stringify(cfgTurnos)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 guardarTurnos'); }
+        if (subir) { try { pushCloudModuleState('turnos', cfgTurnos); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 guardarTurnos#2'); } }
       }
       window.inoferTurnosConfig = () => cfgTurnos;
       const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -44,7 +44,7 @@
       };
       let pref = {};
       try { pref = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) { pref = {}; }
-      const guardarPref = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(pref)); } catch (e) { } };
+      const guardarPref = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(pref)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 guardarPref'); } };
       const st = { paso: 'maquina', maq: pref.maq || '', ordId: '', turno: turnoActual(), parada: false, nueva: false };
 
       const maqDeOrden = o => { const f = norm(o.machine); const m = MAQ.find(x => norm(x.full) === f || norm(x.id) === f); return m ? m.id : ''; };
@@ -201,7 +201,7 @@
         st.nueva = false; st.editLogId = ''; st.continuar = null; st.cambios = []; st.parada = false;
         const lb = document.querySelector('.order-subtab-btn[data-order-subtab="list"]');
         if (lb && !(typeof inoferCan === 'function' && !inoferCan('ordenes', 'view'))) { switchOrderSubTab('list'); return; }
-        try { if (typeof switchTab === 'function') switchTab($('viewHoy') ? 'hoy' : 'dashboard'); } catch (e) { }
+        try { if (typeof switchTab === 'function') switchTab($('viewHoy') ? 'hoy' : 'dashboard'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 salirCR'); }
       }
       function render() {
         const box = $('inoferCR');
@@ -210,7 +210,7 @@
           const tag = $('crEsquemaTag'); if (tag) tag.textContent = 'Turnos: ' + esquemaActivo().nombre;
           const cb = $('crTurnosCfgBtn'); if (cb) cb.classList.toggle('hidden', !(typeof inoferIsAdmin === 'function' && inoferIsAdmin()));
           const ob = $('crOperCfgBtn'); if (ob) ob.classList.toggle('hidden', !(typeof inoferIsAdmin === 'function' && inoferIsAdmin()));
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 render'); }
         if (!puedeEditar()) { box.innerHTML = '<div class="rounded-2xl border border-slate-700 p-6 text-center text-sm text-slate-300">Tu usuario solo puede ver las órdenes. Para cargar avances pedile permiso de edición al administrador.</div>'; return; }
         const pasos = ['maquina', 'orden', 'turno'];
         const idx = pasos.indexOf(st.paso);
@@ -369,7 +369,7 @@
               $('crParadaBox').insertAdjacentHTML('afterbegin', '<div class="rounded-lg bg-cyan-500/10 px-2 py-1 text-[11px] font-bold text-cyan-200">⏱ Paradas tomadas con el cronómetro de la máquina (revisalas)</div>');
               estiloParadas(); totalParadas();
             }
-          } catch (e) { }
+          } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 render#2'); }
         }
       }
       function precargarTurno() {
@@ -402,9 +402,9 @@
         const t = l && turnos().find(x => x.nombre === l.turno || (x.ini === l.startTime && x.fin === l.endTime));
         if (t) st.turno = t.id;
         selectedOrderId = ordId;
-        try { switchTab('orders'); } catch (e) { }
+        try { switchTab('orders'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 precargarTurno'); }
         switchOrderSubTab('rapida');
-        try { $('orderSubViewRapida').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { }
+        try { $('orderSubViewRapida').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 precargarTurno#2'); }
       };
 
       // ---------- operarios por máquina (solo administrador) ----------
@@ -502,7 +502,7 @@
               const editando = a && a.closest && a.closest('#crTurnosCfg');
               if (!editando) { if ($('crTurnosCfg') && !$('crTurnosCfg').classList.contains('hidden')) renderCfgTurnos(); if (!(a && a.closest && a.closest('#crTurnoForm'))) render(); }
             }
-          } catch (e) { }
+          } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 montarCfgTurnos'); }
           return out;
         };
       }
@@ -525,9 +525,9 @@
         productionOrders.unshift(o);
         selectedOrderId = o.id;
         saveProductionOrders();
-        try { renderProductionOrdersView(); } catch (e) { }
+        try { renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 crearOrden'); }
         // (16/12/2026) la OP nueva se pone sola en el Gantt de su máquina (parte 53)
-        try { if (window.inoferOpAlGantt) setTimeout(() => { try { inoferOpAlGantt(o); } catch (e) { } }, 0); } catch (e) { }
+        try { if (window.inoferOpAlGantt) setTimeout(() => { try { inoferOpAlGantt(o); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 crearOrden#2'); } }, 0); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 crearOrden#3'); }
         return o;
       }
 
@@ -598,7 +598,7 @@
           const avisos = (window.inoferControlTurno || (() => []))(o, { pisadaRevisada: true, ok, scrap: Number($('crScrap').value) || 0, baja: Number($('crBaja').value) || 0, fecha: $('crFecha').value || hoy(), ini: $('crIni').value || t.ini, fin: $('crFin').value || t.fin, paradasMin: min, turno: t.nombre, editLogId: st.editLogId });
           if (avisos.bloqueo) { showToast(avisos.bloqueo); return; }
           if (avisos.length && !confirm('Revisá antes de guardar:\n\n• ' + avisos.join('\n• ') + '\n\n¿Está bien así? (Aceptar = guardar igual)')) return;
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 avisos'); }
         const codigo = paradas.length ? paradas[0].codigo : '';
         const obs = [paradas.map(p => `Cód ${p.codigo.split('-')[0]} · ${fmtMin(p.min)}`).join('; '), ($('crObs') || {}).value || ''].filter(Boolean).join(' — ');
         if (!o.logs) o.logs = [];
@@ -613,7 +613,7 @@
         } else {
           const lid = 'lg-' + Date.now();
           o.logs.push(Object.assign({ id: lid }, datos, { cargadoPor: typeof inoferUsuarioEtiqueta === 'function' ? inoferUsuarioEtiqueta() : '', cargadoAt: new Date().toISOString() }));
-          try { if (window.inoferCronoUsar) inoferCronoUsar(st.maq, datos.date, { ini: datos.startTime, fin: datos.endTime }, lid); } catch (e) { }
+          try { if (window.inoferCronoUsar) inoferCronoUsar(st.maq, datos.date, { ini: datos.startTime, fin: datos.endTime }, lid); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 avisos#2'); }
         }
         st.editLogId = ''; st.fecha = ''; st.continuar = null;
         pref.operario = operario; guardarPref();
@@ -623,7 +623,7 @@
         if (a.pct >= 100 && o.status !== 'Completada') { o.status = 'Completada'; o.autoCompletada = true; }
         else if (a.pct < 100 && o.status === 'Completada' && o.autoCompletada) { o.status = 'En Proceso'; o.autoCompletada = false; }
         saveProductionOrders();
-        try { renderProductionOrdersView(); } catch (e) { }
+        try { renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 avisos#3'); }
         showToast(editando ? `Turno corregido ✓ (${o.part})` : `Turno guardado ✓ ${ok.toLocaleString('es-AR')} piezas buenas en ${o.part}`);
         const box = $('inoferCR');
         st.parada = false;
@@ -661,7 +661,7 @@
           piezasSeg.forEach((sg, i) => { if (!sg.o) return; const x = (window.inoferControlTurno || (() => []))(sg.o, { pisadaRevisada: true, ok: sg.ok, scrap: sg.scrap, baja: i ? 0 : (Number($('crBaja').value) || 0), fecha, ini: hhmm(sg.desde), fin: hhmm(sg.b), paradasMin: sg.paradasMin, turno: t.nombre }); if (x.bloqueo) av.bloqueo = x.bloqueo; (x || []).forEach(m => av.push(sg.o.part + ': ' + m)); });
           if (av.bloqueo) { showToast(av.bloqueo); return; }
           if (av.length && !confirm('Revisá antes de guardar:\n\n• ' + av.join('\n• ') + '\n\n¿Está bien así? (Aceptar = guardar igual)')) return;
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 x'); }
         const quien = typeof inoferUsuarioEtiqueta === 'function' ? inoferUsuarioEtiqueta() : '', ahora = new Date().toISOString();
         const obsU = ($('crObs') || {}).value || '';
         const tocadas = [];
@@ -674,7 +674,7 @@
             stopCode: ps.length ? ps[0].codigo : '', stopMinutes: ps.reduce((a, p) => a + p.min, 0), paradas: ps,
             obs: [ps.map(p => `Cód ${String(p.codigo).split('-')[0]} · ${fmtMin(p.min)}`).join('; '), i ? `Bajada ${fmtMin(sg.cambio.bajada)} + subida ${fmtMin(sg.cambio.subida)}` : obsU].filter(Boolean).join(' — '),
             obsUsuario: i ? '' : obsU, turno: t.nombre, origen: 'cambio', cambioMolde: i ? { bajada: sg.cambio.bajada, subida: sg.cambio.subida } : undefined, cargadoPor: quien, cargadoAt: ahora });
-          if (i === 0) { try { if (window.inoferCronoUsar) inoferCronoUsar(st.maq, fecha, { ini: hhmm(R.a0), fin: hhmm(R.b0) }, lid); } catch (e) { } }
+          if (i === 0) { try { if (window.inoferCronoUsar) inoferCronoUsar(st.maq, fecha, { ini: hhmm(R.a0), fin: hhmm(R.b0) }, lid); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 x#2'); } }
           const a = avance(oo);
           if (a.pct >= 100 && oo.status !== 'Completada') { oo.status = 'Completada'; oo.autoCompletada = true; }
           tocadas.push({ oo, sg, a });
@@ -682,7 +682,7 @@
         st.cambios = []; st.fecha = ''; st.continuar = null; st.parada = false;
         pref.operario = operario; guardarPref();
         saveProductionOrders();
-        try { renderProductionOrdersView(); } catch (e) { }
+        try { renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 x#3'); }
         showToast(`Turno guardado ✓ ${tocadas.length} piezas en la ${st.maq}`);
         const cols = ['#10b981', '#3b82f6', '#a78bfa', '#22d3ee']; let k = 0;
         const filas = R.segs.map(sg => sg.tipo === 'cambio'
@@ -734,7 +734,7 @@
         const set = (id, v) => { if ($(id) && v != null) $(id).value = v; };
         set('crOk', keep.ok); if ($('crOk')) $('crOk').dataset.auto = keep.auto || ''; set('crScrap', keep.sc); set('crBaja', keep.ba); set('crOperario', keep.op); set('crObs', keep.obs); set('crFecha', keep.fe); set('crIni', keep.ini); set('crFin', keep.fin);
         if ($('crMas') && keep.mas) $('crMas').open = true;
-        if (keep.par && keep.par.length && $('crParadasList')) { $('crParadasList').innerHTML = keep.par.map(p => filaParada(p)).join(''); $('crParadaBox').classList.remove('hidden'); totalParadas(); try { estiloParadas(); } catch (e) { } }
+        if (keep.par && keep.par.length && $('crParadasList')) { $('crParadasList').innerHTML = keep.par.map(p => filaParada(p)).join(''); $('crParadaBox').classList.remove('hidden'); totalParadas(); try { estiloParadas(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 set'); } }
         pintarReparto();
       }
 
@@ -861,7 +861,7 @@
             o.logs = o.logs.filter(x => x.id !== l.id);
             if (st.editLogId === l.id) st.editLogId = '';
             if (o.status === 'Completada' && o.autoCompletada && avance(o).pct < 100) { o.status = 'En Proceso'; o.autoCompletada = false; }
-            saveProductionOrders(); try { renderProductionOrdersView(); } catch (e) { }
+            saveProductionOrders(); try { renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 g'); }
             showToast('Turno borrado'); render();
           }
           else if (g('#crOtraOrden')) { st.paso = 'orden'; st.continuar = null; render(); }
@@ -916,9 +916,9 @@
         if (o.turnoNombre) { const t = turnos().find(x => norm(x.nombre) === norm(o.turnoNombre)); if (t) st.turno = t.id; } else st.turno = turnoActual();
         if (o.ordId && productionOrders.some(x => x.id === o.ordId)) { st.ordId = o.ordId; selectedOrderId = o.ordId; st.paso = 'turno'; }
         else st.paso = st.maq ? 'orden' : 'maquina';
-        try { switchTab('orders'); } catch (e) { }
+        try { switchTab('orders'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 abrir'); }
         switchOrderSubTab('rapida');
-        try { $('orderSubViewRapida').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { }
+        try { $('orderSubViewRapida').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 abrir#2'); }
       }
       window.inoferCargaRapida = { estado: st, render, abrir, maqDeOrden, turnos, abierta, avance, paradasFrecuentes, operariosDe, ultimoTurnoMaq, sugerido, durH, fullDe, nombreOperario };
 
@@ -927,7 +927,7 @@
         [['logOkPcs', ''], ['logLowStart', '0'], ['logScrap', '0']].forEach(([id, v]) => { const el = $(id); if (el) el.value = v; });
         const op = $('logOperator'); if (op && !op.value) op.value = nombreOperario();
       }
-      function iniciar() { try { montar(); } catch (e) { console.error(e); } try { limpiarFormViejo(); } catch (e) { } }
+      function iniciar() { try { montar(); } catch (e) { console.error(e); } try { limpiarFormViejo(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 iniciar'); } }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
       // Al iniciar sesión, decidir la pestaña por defecto según el rol
       if (typeof inoferApplyPermissions === 'function') {
@@ -937,7 +937,7 @@
           try {
             if (inoferSession && !inoferIsAdmin() && puedeEditar() && currentOrderSubTab === 'list') switchOrderSubTab('rapida');
             const op = $('logOperator'); if (op && !op.value) op.value = nombreOperario();
-          } catch (e) { }
+          } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P08 iniciar#2'); }
           return r;
         };
       }

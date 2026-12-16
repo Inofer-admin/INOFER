@@ -108,14 +108,14 @@
               const desde = masDias(lunesDe(iso(new Date())), -7);
               const codes = [...new Set(excedidas(desde).map(x => x.code))];
               const mov = []; codes.forEach(c => mov.push(...repartirSemana(c)));
-              if (mov.length) { const t = texto(mov); window.__inoferUltimoReparto = mov; setTimeout(() => { try { showToast(t); } catch (e) { } try { renderGanttView(); } catch (e) { } }, 0); }
+              if (mov.length) { const t = texto(mov); window.__inoferUltimoReparto = mov; setTimeout(() => { try { showToast(t); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P38 f'); } try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P38 f#2'); } }, 0); }
             } catch (e) { console.warn('reparto 24 h', e); }
             enCurso = false;
           }
           return g0.apply(this, arguments);
         };
         Object.assign(f, g0); f.__rep24 = true; window.saveGanttWeeks = f;
-        try { saveGanttWeeks = f; } catch (e) { }
+        try { saveGanttWeeks = f; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P38 f#3'); }
       }
       // aviso arriba del Gantt si alguna semana (desde la pasada) ya tiene días de más de 24 h
       function aviso() {
@@ -135,10 +135,10 @@
       }
       document.addEventListener('click', e => {
         if (!(e.target.closest && e.target.closest('#inoferRepartir24'))) return;
-        if (typeof inoferCan === 'function' && !inoferCan('gantt', 'edit')) { try { showToast('Tu usuario no puede modificar el Gantt'); } catch (er) { } return; }
-        try { window.inoferGanttGuardarAntes && inoferGanttGuardarAntes('Antes de repartir los días de más de 24 h'); } catch (er) { }
+        if (typeof inoferCan === 'function' && !inoferCan('gantt', 'edit')) { try { showToast('Tu usuario no puede modificar el Gantt'); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P38 et'); } return; }
+        try { window.inoferGanttGuardarAntes && inoferGanttGuardarAntes('Antes de repartir los días de más de 24 h'); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P38 et#2'); }
         saveGanttWeeks(); // el envoltorio reparte y avisa
-        setTimeout(() => { try { refreshAll(); } catch (er) { } aviso(); }, 50);
+        setTimeout(() => { try { refreshAll(); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P38 et#3'); } aviso(); }, 50);
       });
       // ---- escribir 1000 de una (la celda no se redibuja mientras se está escribiendo) ----
       document.addEventListener('input', e => { const t = e.target; if (t && t.classList && (t.classList.contains('gantt-item-qty-input') || t.classList.contains('gantt-aux-input'))) t.__escribiendo = true; }, true);
@@ -149,15 +149,15 @@
         const f = function () {
           const a = document.activeElement;
           if (a && a.__escribiendo && a.closest && a.closest('#viewGantt')) {
-            if (!a.__esperaDibujo) { a.__esperaDibujo = true; a.addEventListener('blur', () => { a.__esperaDibujo = false; setTimeout(() => { try { window.renderGanttView(); } catch (er) { } }, 0); }, { once: true }); }
+            if (!a.__esperaDibujo) { a.__esperaDibujo = true; a.addEventListener('blur', () => { a.__esperaDibujo = false; setTimeout(() => { try { window.renderGanttView(); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P38 f#4'); } }, 0); }, { once: true }); }
             return;
           }
           return r0.apply(this, arguments);
         };
         Object.assign(f, r0); f.__noPisar = true; window.renderGanttView = f;
       }
-      setInterval(() => { try { envolverGuardar(); envolverDibujo(); aviso(); } catch (e) { } }, 1500);
-      window.addEventListener('DOMContentLoaded', () => setTimeout(() => { try { envolverGuardar(); envolverDibujo(); } catch (e) { } }, 200));
+      setInterval(() => { try { envolverGuardar(); envolverDibujo(); aviso(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P38 f#5'); } }, 1500);
+      window.addEventListener('DOMContentLoaded', () => setTimeout(() => { try { envolverGuardar(); envolverDibujo(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P38 f#6'); } }, 200));
       window.inoferRepartir24 = { repartirSemana, excedidas, horasDia, CAP };
     })();
   </script>

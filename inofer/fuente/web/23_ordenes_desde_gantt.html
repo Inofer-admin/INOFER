@@ -18,8 +18,8 @@
       const maqDe = o => (window.inoferCargaRapida && inoferCargaRapida.maqDeOrden) ? inoferCargaRapida.maqDeOrden(o) : '';
       const hechas = o => inoferOkReal(o); // buenas reales (descuenta los rechazos de control)
       const IGN_KEY = 'tablero_inyectoras_gantt_ordenes_ign_v1';
-      let ign = {}; try { ign = JSON.parse(localStorage.getItem(IGN_KEY) || '{}') || {}; } catch (e) { }
-      const guardarIgn = () => { try { localStorage.setItem(IGN_KEY, JSON.stringify(ign)); } catch (e) { } };
+      let ign = {}; try { ign = JSON.parse(localStorage.getItem(IGN_KEY) || '{}') || {}; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P23 hechas'); }
+      const guardarIgn = () => { try { localStorage.setItem(IGN_KEY, JSON.stringify(ign)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P23 guardarIgn'); } };
 
       // lo programado en el Gantt desde una fecha: { "pieza|maq": { part, maq, qty, dias:[iso] } }
       function programado(desde) {
@@ -114,7 +114,7 @@
           else if (p.tipo === 'borrar') { productionOrders = productionOrders.filter(o => o !== p.o); n++; }
           else if (p.tipo === 'aviso') { p.o.status = 'Completada'; n++; }
         });
-        if (n) { saveProductionOrders(); try { renderProductionOrdersView(); } catch (e) { } }
+        if (n) { saveProductionOrders(); try { renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P23 aplicar'); } }
         return n;
       }
       function revisar() {

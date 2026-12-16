@@ -50,7 +50,7 @@
       const CLAVE = 'tablero_inyectoras_gantt_vista_v1';
       let abiertos = {};
       try { abiertos = JSON.parse(localStorage.getItem(CLAVE) || '{}') || {}; } catch (e) { abiertos = {}; }
-      const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(abiertos)); } catch (e) { } };
+      const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(abiertos)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P27 guardar'); } };
       // secciones que pasan abajo del Gantt y se abren desde el menú
       const SECCIONES = [
         { id: 'ganttFactCard', t: '💲 Facturación de la semana' },
@@ -161,7 +161,7 @@
         abiertos[id] = forzar === true ? true : !abiertos[id]; guardar(); ordenar();
         if (abiertos[id]) { if (el.tagName === 'DETAILS') el.open = true; setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }
         // el gráfico de facturación no se dibuja con la sección cerrada (parte 25): al abrirla se dibuja enseguida
-        if (abiertos[id] && id === 'ganttFactCard' && window.inoferGraficoFacturacion) { try { inoferGraficoFacturacion(); } catch (e) { } }
+        if (abiertos[id] && id === 'ganttFactCard' && window.inoferGraficoFacturacion) { try { inoferGraficoFacturacion(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P27 abrirSeccion'); } }
       }
       function menu() {
         const m = $('gtMenu'); const items = [];
@@ -202,7 +202,7 @@
       function metaDe(w) {
         if (!w) return 0;
         if (Number(w.metaFacturacion) > 0) return Number(w.metaFacturacion);
-        try { const ks = Object.keys(ganttWeeksData).filter(k => (ganttWeeksData[k].startDate || '') < (w.startDate || '')).sort((a, b) => String(ganttWeeksData[b].startDate).localeCompare(String(ganttWeeksData[a].startDate))); for (const k of ks) if (Number(ganttWeeksData[k].metaFacturacion) > 0) return Number(ganttWeeksData[k].metaFacturacion); } catch (e) { }
+        try { const ks = Object.keys(ganttWeeksData).filter(k => (ganttWeeksData[k].startDate || '') < (w.startDate || '')).sort((a, b) => String(ganttWeeksData[b].startDate).localeCompare(String(ganttWeeksData[a].startDate))); for (const k of ks) if (Number(ganttWeeksData[k].metaFacturacion) > 0) return Number(ganttWeeksData[k].metaFacturacion); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P27 metaDe'); }
         return 0;
       }
       let firma = '';
@@ -243,22 +243,22 @@
         if (pend) return;
         if (muts.every(m => m.target && m.target.closest && m.target.closest('#gtTiles, #gtMenu'))) return;
         pend = true;
-        requestAnimationFrame(() => { pend = false; try { if (armar()) actualizarPronto(); else visibilidadFlotante(); } catch (e) { } });
+        requestAnimationFrame(() => { pend = false; try { if (armar()) actualizarPronto(); else visibilidadFlotante(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P27 topBarra'); } });
       });
       // las tarjetas de arriba (horas, utilización, facturación) se recalculan una vez cuando el Gantt deja de cambiar,
       // no en cada cuadro de pantalla mientras se redibuja la grilla
       let tAct = 0;
-      function actualizarPronto() { clearTimeout(tAct); tAct = setTimeout(() => { try { actualizar(); } catch (e) { } }, 250); }
+      function actualizarPronto() { clearTimeout(tAct); tAct = setTimeout(() => { try { actualizar(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P27 actualizarPronto'); } }, 250); }
       function iniciar() {
-        try { armar(); actualizar(); topBarra(); } catch (e) { }
+        try { armar(); actualizar(); topBarra(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P27 iniciar'); }
         const vg = $('viewGantt'); if (vg) obs.observe(vg, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
         obs.observe(document.body, { childList: true });
         if (typeof window.switchTab === 'function' && !window.switchTab.__gt) {
-          const sw = window.switchTab; const f = function () { const r = sw.apply(this, arguments); setTimeout(() => { try { armar(); actualizar(); topBarra(); visibilidadFlotante(); } catch (e) { } }, 30); return r; };
+          const sw = window.switchTab; const f = function () { const r = sw.apply(this, arguments); setTimeout(() => { try { armar(); actualizar(); topBarra(); visibilidadFlotante(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P27 f'); } }, 30); return r; };
           Object.assign(f, sw); f.__gt = true; window.switchTab = f;
         }
         addEventListener('resize', topBarra);
-        setInterval(() => { try { actualizar(); visibilidadFlotante(); } catch (e) { } }, 4000);
+        setInterval(() => { try { actualizar(); visibilidadFlotante(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P27 f#2'); } }, 4000);
       }
       window.inoferGanttVista = { abrirSeccion, abrirChat, actualizar };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 400)); else setTimeout(iniciar, 400);

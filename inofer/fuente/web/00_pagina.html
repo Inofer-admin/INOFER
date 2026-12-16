@@ -65,6 +65,9 @@
       });
       /** Para anotar a mano un error atrapado en un try/catch: inoferError(e, 'Gantt: guardar'). */
       window.inoferError = function (err, lugar) { agregar('aviso', (lugar ? lugar + ': ' : '') + ((err && err.message) || String(err)), (err && err.stack) || ''); };
+      /** (16/12/2026) Errores que un try/catch atrapaba y tiraba en silencio (guardado, Gantt, órdenes): ahora quedan en el
+       *  registro como "tapado". Nunca falla. Se mandan como mucho cada 30 min por firma (no llenan la hoja si se repiten). */
+      window.inoferTapado = function (err, lugar) { try { agregar('tapado', (lugar || '?') + ': ' + ((err && err.message) || String(err)), (err && err.stack) || ''); } catch (x) { } };
       function nube() {
         try { if (typeof cloudApiUrl !== 'undefined' && cloudApiUrl) return cloudApiUrl; } catch (e) { }
         try { if (typeof INOFER_NUBE_PREDETERMINADA !== 'undefined' && INOFER_NUBE_PREDETERMINADA) return INOFER_NUBE_PREDETERMINADA; } catch (e) { }
@@ -74,7 +77,7 @@
       /** Manda lo pendiente. Devuelve una promesa con la cantidad enviada (nunca falla). */
       function enviar(alCerrar) {
         var url = nube();
-        var pend = C.lista.filter(function (x) { return x.veces > (x.enviadas || 0); });
+        var pend = C.lista.filter(function (x) { return x.veces > (x.enviadas || 0) && (x.origen !== 'tapado' || !x.ultEnvio || Date.now() - x.ultEnvio > 1800000); });
         if (!url || !pend.length || C.enviando || (navigator.onLine === false)) return Promise.resolve(0);
         var lote = pend.slice(0, 30).map(function (x) { return { origen: x.origen, mensaje: x.mensaje, detalle: x.detalle, version: x.version, donde: x.donde, equipo: x.equipo, veces: x.veces - (x.enviadas || 0) }; });
         var marcas = pend.slice(0, 30).map(function (x) { return [x, x.veces]; });
@@ -85,7 +88,7 @@
           .then(function (d) {
             C.enviando = false;
             if (!d || d.status !== 'ok') return 0;
-            marcas.forEach(function (m) { m[0].enviadas = m[1]; });
+            marcas.forEach(function (m) { m[0].enviadas = m[1]; m[0].ultEnvio = Date.now(); });
             C.ultimoEnvio = new Date().toISOString(); guardar();
             return lote.length;
           }, function () { C.enviando = false; return 0; });
@@ -97,7 +100,50 @@
       window.addEventListener('online', function () { setTimeout(function () { enviar(); }, 3000); });
     })();
   </script>
-  <meta name="inofer-version" content="2026.12.16.02" />
+  <meta name="inofer-version" content="2026.12.16.04" />
+  <script>
+    // ===== Canal de versiones (16/12/2026): va ANTES que el resto de la app =====
+    // La nube dice qué versión de pantallas usa este equipo (parte 54 lo guarda en tablero_inyectoras_canal_v1):
+    // '' = la última publicada; 'AAAA.MM.DD.NN' = una versión guardada en versiones/<v>.html (equipos que no son
+    // de prueba esperando que la nueva pase, o "volver a la versión anterior"). Si hace falta otra versión, se
+    // salta a esa página ANTES de que corra el resto de esta, así una versión rota no llega a hacer nada.
+    // Escape: ?sinCanal=1 abre siempre esta versión.
+    (function () {
+      var C = window.__inoferCanal = { yo: '', objetivo: '', archivada: false, falla: '' };
+      try {
+        var m = document.querySelector('meta[name="inofer-version"]'); C.yo = m ? m.content : '';
+        window.inoferEquipoId = function () {
+          var K = 'tablero_inyectoras_equipo_id_v1', id = '';
+          try { id = localStorage.getItem(K) || ''; } catch (e) { }
+          if (!/^eq-[a-z0-9]{8,}$/.test(id)) { id = 'eq-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); try { localStorage.setItem(K, id); } catch (e) { } }
+          return id;
+        };
+        var c = null; try { c = JSON.parse(localStorage.getItem('tablero_inyectoras_canal_v1') || 'null'); } catch (e) { }
+        C.objetivo = (c && /^\d{4}\.\d{2}\.\d{2}\.\d{2}$/.test(c.objetivo || '')) ? c.objetivo : '';
+        C.archivada = /\/versiones\/[^\/]+\.html$/.test(location.pathname);
+        if (!/^https?:$/.test(location.protocol) || /[?&]sinCanal=1/.test(location.search)) return;
+        var destino = '';
+        if (C.objetivo && C.objetivo !== C.yo) destino = new URL('versiones/' + C.objetivo + '.html', document.baseURI).href;
+        else if (!C.objetivo && C.archivada) destino = new URL('index.html', document.baseURI).href;
+        if (!destino) return;
+        // no saltar en bucle: como mucho 2 saltos al mismo destino por minuto
+        var g = null; try { g = JSON.parse(sessionStorage.getItem('inoferCanalSalto') || 'null'); } catch (e) { }
+        if (g && g.d === destino && Date.now() - g.t < 60000 && g.n >= 2) { C.falla = 'Se evitó un salto en bucle a ' + destino; return; }
+        if (C.objetivo) {
+          // ¿esa versión está? (pedido sincrónico a propósito: si no está, sigue esta versión y no queda una pantalla en blanco)
+          var x = new XMLHttpRequest(); x.open('GET', destino, false);
+          try { x.send(); } catch (e) { }
+          if (x.status !== 200 || String(x.responseText || '').indexOf('content="' + C.objetivo + '"') === -1) { C.falla = 'No se pudo abrir la versión ' + C.objetivo + ' (estado ' + x.status + ')'; return; }
+        }
+        try { sessionStorage.setItem('inoferCanalSalto', JSON.stringify({ d: destino, t: (g && g.d === destino && Date.now() - g.t < 60000) ? g.t : Date.now(), n: (g && g.d === destino && Date.now() - g.t < 60000) ? g.n + 1 : 1 })); } catch (e) { }
+        var q = location.search.replace(/([?&])v=[^&]*&?/, '$1').replace(/[?&]$/, '');
+        window.__INOFER_SALTANDO = true;
+        location.replace(destino + q + location.hash);
+        // corta la lectura del resto de esta página: ningún otro script de esta versión llega a correr
+        document.write('<plaintext style="display:none">');
+      } catch (e) { C.falla = String(e && e.message || e); try { window.inoferError && window.inoferError(e, 'Canal de versiones'); } catch (x) { } }
+    })();
+  </script>
   <meta name="theme-color" content="#0f172a" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />

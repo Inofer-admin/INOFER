@@ -8,7 +8,7 @@
       const hashObj = o => hashTxt(JSON.stringify(o === undefined ? null : o));
       let base = {};
       try { base = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { base = {}; }
-      const guardar = () => { try { localStorage.setItem(KEY, JSON.stringify(base)); } catch (e) { } };
+      const guardar = () => { try { localStorage.setItem(KEY, JSON.stringify(base)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P20 guardar'); } };
       function calcular(k, d) {
         const out = {};
         if (k === 'setup') { Object.keys((d && d.maquinas) || {}).forEach(m => { out[m] = { h: hashObj(d.maquinas[m]) }; }); return out; }
@@ -32,8 +32,8 @@
         const actual = local(k);
         const sinCambiosLocales = JSON.stringify(actual) === (enviado && typeof enviado.__txt === 'string' ? enviado.__txt : JSON.stringify(enviado));
         if (sinCambiosLocales && JSON.stringify(nube) !== JSON.stringify(actual)) {
-          try { applyCloudModules({ [k]: nube, __parcial: true }); } catch (e) { }
-          if (d.fusion && d.fusion.deOtros) { try { showToast('🔄 Se sumaron cambios que hicieron otros equipos al mismo tiempo'); } catch (e) { } }
+          try { applyCloudModules({ [k]: nube, __parcial: true }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P20 local'); }
+          if (d.fusion && d.fusion.deOtros) { try { showToast('🔄 Se sumaron cambios que hicieron otros equipos al mismo tiempo'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P20 local#2'); } }
         }
       };
       function instalar() {
@@ -44,7 +44,7 @@
           try {
             const pend = window.inoferModsPendientes ? inoferModsPendientes() : [];
             if (mods) CLAVES.forEach(k => { if (mods[k] !== undefined && !pend.includes(k)) recordar(k, mods[k]); });
-          } catch (e) { }
+          } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P20 f'); }
           return r;
         };
         Object.assign(f, am); f.__base = true;

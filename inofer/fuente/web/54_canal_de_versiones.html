@@ -1,0 +1,163 @@
+  <script>
+    // ===== Canal de versiones: equipos de prueba + volver a la versión anterior (16/12/2026) =====
+    // - El salto a otra versión lo hace el script del <head> (00_pagina.html), antes que todo.
+    // - Acá: preguntar a la nube qué versión usa este equipo (lo llama la parte 17 cada 3 min) y la pantalla
+    //   Admin → 🧪 Versiones (equipos de prueba, pasar a todos, frenar, volver atrás).
+    // - Las versiones viejas están en versiones/<v>.html (las guarda publicar.sh; últimas 8) + versiones/lista.json.
+    (function () {
+      const $ = id => document.getElementById(id);
+      const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const toast = m => { try { showToast(m); } catch (e) { } };
+      const sesion = () => (typeof inoferSession !== 'undefined' ? inoferSession : null);
+      const esAdmin = () => !!(sesion() && sesion().rol === 'admin');
+      const enNube = () => typeof cloudApiUrl !== 'undefined' && !!cloudApiUrl && !!sesion() && sesion().modo === 'nube';
+      const token = () => { try { return typeof inoferAuthToken === 'function' ? (inoferAuthToken() || '') : ''; } catch (e) { return ''; } };
+      const api = async body => { const d = await inoferCloudPost(Object.assign({ token: token() }, body)); if (!d || d.status !== 'ok') throw new Error((d && d.error) || 'Sin respuesta de la nube'); return d; };
+      const CLAVE = 'tablero_inyectoras_canal_v1';
+      const C = window.__inoferCanal || (window.__inoferCanal = { yo: '', objetivo: '', archivada: false });
+      const actual = () => C.yo || (document.querySelector('meta[name="inofer-version"]') || {}).content || '';
+      const fHora = iso => { try { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+      const hace = iso => { const t = Date.parse(iso || ''); if (!t) return '—'; const m = Math.round((Date.now() - t) / 60000); if (m < 2) return 'recién'; if (m < 60) return 'hace ' + m + ' min'; const h = Math.round(m / 60); if (h < 48) return 'hace ' + h + ' h'; return 'hace ' + Math.round(h / 24) + ' días'; };
+      function nube() {
+        try { if (typeof cloudApiUrl !== 'undefined' && cloudApiUrl) return cloudApiUrl; } catch (e) { }
+        try { if (typeof INOFER_NUBE_PREDETERMINADA !== 'undefined' && INOFER_NUBE_PREDETERMINADA) return INOFER_NUBE_PREDETERMINADA; } catch (e) { }
+        try { return localStorage.getItem('tablero_inyectoras_cloud_url') || ''; } catch (e) { return ''; }
+      }
+      function nombreEquipo() {
+        const u = navigator.userAgent || '';
+        const t = /Android/i.test(u) ? (/Mobile/i.test(u) ? 'Celular Android' : 'Tablet Android') : /iPhone/i.test(u) ? 'iPhone' : /iPad/i.test(u) ? 'iPad' : /Windows/i.test(u) ? 'PC Windows' : /Mac/i.test(u) ? 'Mac' : /TV|AFT|GoogleTV/i.test(u) ? 'Tele' : 'Equipo';
+        const prog = window.__INOFER_JAVA || location.hostname === '127.0.0.1' ? ' (programa)' : '';
+        const s = sesion();
+        return t + prog + (s && s.usuario ? ' · ' + s.usuario : '');
+      }
+      let ultimo = null; try { ultimo = JSON.parse(localStorage.getItem(CLAVE) || 'null'); } catch (e) { }
+      function pintarEtiqueta() {
+        try {
+          const vt = $('inoferVersionTag'); if (!vt) return;
+          let t = 'versión ' + actual();
+          if (ultimo && ultimo.fijada) t += ' · ↩️ vuelta atrás';
+          else if (ultimo && ultimo.esPrueba) t += ' · 🧪 prueba';
+          if (vt.textContent !== t) vt.textContent = t;
+        } catch (e) { }
+      }
+      /** Pregunta a la nube qué versión usar. Devuelve una promesa con '' (la última) o 'AAAA.MM.DD.NN'; null si no hay nube. */
+      function sync(j) {
+        const url = nube();
+        if (!url || navigator.onLine === false || typeof inoferEquipoId !== 'function') return Promise.resolve(null);
+        const cuerpo = { action: 'canal', token: token(), equipo: inoferEquipoId(), nombre: nombreEquipo(), version: actual(), ultima: (j && j.web) || '', urgente: !!(j && j.urgente === true) };
+        return fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(cuerpo) })
+          .then(r => r.json())
+          .then(d => {
+            if (!d || d.status !== 'ok') return null;
+            ultimo = { objetivo: d.objetivo || '', estable: d.estable || '', ultima: d.ultima || '', fijada: d.fijada || '', esPrueba: !!d.esPrueba, hayPrueba: !!d.hayPrueba, at: new Date().toISOString() };
+            try { localStorage.setItem(CLAVE, JSON.stringify(ultimo)); } catch (e) { }
+            C.objetivo = ultimo.objetivo; pintarEtiqueta();
+            return ultimo.objetivo;
+          }, () => null);
+      }
+      window.inoferCanalSync = sync;
+      setTimeout(pintarEtiqueta, 1500);
+      if (C.falla) setTimeout(() => { try { window.inoferError && window.inoferError(new Error(C.falla), 'Canal de versiones'); } catch (e) { } }, 3000);
+
+      // ---------- aviso en la 🔔 (admin) ----------
+      let info = null;
+      async function revisarAdmin() {
+        if (!esAdmin() || !enNube()) { info = null; return; }
+        try { info = await api({ action: 'canalInfo' }); } catch (e) { }
+      }
+      window.inoferAvisosExtra = (window.inoferAvisosExtra || []).concat([() => {
+        if (!esAdmin() || !info || !info.canal) return [];
+        const c = info.canal, out = [];
+        if (c.fijada) out.push({ id: 'canal-fijada-' + c.fijada, ico: '↩️', color: 'amber', abrir: () => abrir(), txt: `Todos los equipos están en la versión <b>${esc(c.fijada)}</b> (volviste atrás)`, sub: 'Cuando esté arreglado, quitá la vuelta atrás en 🧪 Versiones', acciones: [['versiones', 'Ver']] });
+        if (c.retenida) out.push({ id: 'canal-ret-' + c.retenida.v + '-' + c.retenida.n, ico: '🧪', color: 'rose', abrir: () => abrir(), txt: `La versión nueva <b>${esc(c.retenida.v)}</b> no pasó a todos: trajo ${c.retenida.n} error${c.retenida.n > 1 ? 'es' : ''} nuevo${c.retenida.n > 1 ? 's' : ''}`, sub: 'Solo la tienen los equipos de prueba · avisale a Claude', acciones: [['versiones', 'Ver']] });
+        return out;
+      }]);
+      setTimeout(revisarAdmin, 25000); setInterval(revisarAdmin, 10 * 60000);
+
+      // ---------- pantalla del admin ----------
+      let lista = [];
+      async function cargarLista() {
+        try { const r = await fetch(new URL('versiones/lista.json', document.baseURI).href + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const j = await r.json(); lista = Array.isArray(j) ? j : (j.versiones || []); } } catch (e) { }
+      }
+      function ventana() {
+        let w = $('inoferVersiones'); if (w) w.remove();
+        w = document.createElement('div'); w.id = 'inoferVersiones';
+        w.className = 'fixed inset-0 z-[200] flex items-start justify-center overflow-auto bg-slate-900/60 p-3';
+        w.innerHTML = `<div class="my-4 w-full max-w-4xl rounded-2xl bg-white text-slate-700 shadow-2xl">
+          <div class="flex items-center justify-between gap-2 border-b px-5 py-3">
+            <div><div class="text-lg font-black text-slate-800">🧪 Versiones de la app</div>
+            <div class="text-xs text-slate-500">Las versiones nuevas llegan primero a los equipos de prueba. Si algo sale mal, volvés todos los equipos a una versión anterior.</div></div>
+            <button class="vc-cerrar rounded-lg px-3 py-1 text-xl text-slate-500 hover:bg-slate-100">✕</button></div>
+          <div class="vc-cuerpo p-5 text-sm text-slate-600">Cargando…</div></div>`;
+        document.body.appendChild(w);
+        w.addEventListener('click', e => { if (e.target === w || e.target.closest('.vc-cerrar')) w.remove(); });
+        return w;
+      }
+      const btn = (cls, txt, color) => `<button class="${cls} rounded-lg border px-3 py-1.5 font-semibold ${color === 'rose' ? 'border-rose-300 bg-white text-rose-700 hover:bg-rose-50' : color === 'verde' ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}">${txt}</button>`;
+      function pintar(w) {
+        const c = info.canal, eq = info.equipos || {}, yo = typeof inoferEquipoId === 'function' ? inoferEquipoId() : '';
+        const ver = [...new Set([...(lista || []).map(x => x.v || x), ...Object.keys(c.vistas || {})])].filter(v => /^\d{4}\.\d{2}\.\d{2}\.\d{2}$/.test(v)).sort().reverse();
+        const enLista = v => (lista || []).some(x => (x.v || x) === v);
+        const nueva = c.ultima && c.estable && c.ultima > c.estable;
+        const desde = Date.parse((c.vistas || {})[c.ultima] || '');
+        const faltaH = nueva && desde ? Math.max(0, Math.ceil(c.horas - (Date.now() - desde) / 3600000)) : 0;
+        let estado;
+        if (c.fijada) estado = `<div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900"><div class="text-base font-black">↩️ Todos los equipos están en la versión ${esc(c.fijada)}</div><div class="mt-1">Volviste atrás. Mientras esté así, ninguna versión nueva llega a nadie (ni a los de prueba).</div><div class="mt-3">${btn('vc-desfijar', '▶ Quitar la vuelta atrás (cada equipo vuelve a su canal)', 'verde')}</div></div>`;
+        else if (!c.hayPrueba) estado = `<div class="rounded-xl border border-slate-200 bg-slate-50 p-4"><div class="text-base font-black text-slate-800">Todos los equipos usan la última versión (${esc(c.ultima || '—')})</div><div class="mt-1">Todavía no marcaste <b>equipos de prueba</b>. Marcá abajo 1 o 2 (por ejemplo tu PC y la de la oficina): desde ahí cada versión nueva les llega primero a ellos y al resto ${c.horas} h después, si no trajo errores.</div></div>`;
+        else if (nueva) estado = `<div class="rounded-xl border ${c.retenida ? 'border-rose-300 bg-rose-50 text-rose-900' : 'border-sky-300 bg-sky-50 text-sky-900'} p-4">
+            <div class="text-base font-black">🧪 Versión nueva ${esc(c.ultima)} en prueba</div>
+            <div class="mt-1">La tienen solo los equipos de prueba. El resto sigue con la ${esc(c.estable)}.</div>
+            <div class="mt-1">${c.retenida ? `<b>No va a pasar sola:</b> trajo ${c.retenida.n} error(es) nuevo(s). Ejemplo: “${esc(c.retenida.ejemplo)}”. Mirá 🐞 Errores de la app y avisale a Claude.` : c.frenada ? '<b>Frenada:</b> no pasa sola a todos hasta que la sueltes o la pases a mano.' : (faltaH ? `Pasa sola a todos en unas <b>${faltaH} h</b> si no aparecen errores nuevos.` : 'Pasa a todos en la próxima revisión.')}</div>
+            <div class="mt-3 flex flex-wrap gap-2">${btn('vc-pasar', '✅ Pasar a todos ahora', 'verde')}${c.frenada ? btn('vc-soltar', '▶ Soltar el freno') : btn('vc-frenar', '⏸ Frenar (que no pase sola)')}</div></div>`;
+        else estado = `<div class="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-900"><div class="text-base font-black">✅ Todos los equipos están en la versión ${esc(c.estable || '—')}</div><div class="mt-1">La próxima versión que se publique va primero a los equipos de prueba.</div></div>`;
+        const filasEq = Object.keys(eq).sort((a, b) => String(eq[b].t || '').localeCompare(String(eq[a].t || ''))).map(id => {
+          const e = eq[id], usa = e.v || '—', esPr = !!c.prueba[id];
+          return `<tr class="border-t"><td class="py-1.5 pr-2"><input data-id="${esc(id)}" class="vc-nombre w-full rounded border border-slate-200 px-2 py-1 text-slate-800" value="${esc(e.n || id)}" />${id === yo ? '<div class="text-[11px] font-bold text-cyan-700">← este equipo</div>' : ''}</td>
+            <td class="px-2 text-slate-500">${esc(e.u || '—')}</td><td class="px-2 font-mono text-xs">${esc(usa)}</td><td class="px-2 text-xs text-slate-500">${hace(e.t)}</td>
+            <td class="px-2 text-center"><label class="inline-flex cursor-pointer items-center gap-1"><input type="checkbox" class="vc-prueba h-4 w-4" data-id="${esc(id)}" ${esPr ? 'checked' : ''}/> <span class="text-xs">de prueba</span></label></td>
+            <td class="px-1 text-right"><button class="vc-olvidar rounded px-2 text-slate-400 hover:bg-slate-100" data-id="${esc(id)}" title="Quitar de la lista (vuelve a aparecer si se usa)">✕</button></td></tr>`;
+        }).join('');
+        w.querySelector('.vc-cuerpo').innerHTML = `${estado}
+          <div class="mt-5 rounded-xl border border-slate-200 p-4">
+            <div class="font-black text-slate-800">↩️ Volver a una versión anterior</div>
+            <div class="mt-1 text-xs text-slate-500">Para cuando una versión nueva salió con un problema. Afecta a TODOS los equipos; cada uno cambia en 3 minutos o al abrir la app (no corta a nadie mientras carga un turno).</div>
+            <div class="mt-2 flex flex-wrap items-center gap-2"><select class="vc-ver rounded-lg border border-slate-300 px-2 py-1.5 text-slate-800">${ver.map(v => `<option value="${v}" ${!enLista(v) ? 'disabled' : ''}>${v}${v === c.estable ? ' (estable)' : ''}${v === c.ultima ? ' (última)' : ''}${!enLista(v) ? ' — ya no está guardada' : ''}</option>`).join('')}</select>
+            ${btn('vc-fijar', '↩️ Volver todos a esta versión', 'rose')}</div>
+            ${ver.length ? '' : '<div class="mt-2 text-xs text-amber-700">Todavía no hay versiones guardadas: se guardan desde esta versión en adelante (las últimas 8).</div>'}</div>
+          <div class="mt-5 rounded-xl border border-slate-200 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2"><div class="font-black text-slate-800">💻 Equipos (${Object.keys(eq).length})</div>
+            <label class="text-xs">Horas de prueba antes de pasar a todos: <select class="vc-horas rounded border border-slate-300 px-1 py-0.5 text-slate-800">${[6, 12, 24, 48, 72].map(h => `<option ${h === c.horas ? 'selected' : ''}>${h}</option>`).join('')}</select></label></div>
+            <div class="mt-1 text-xs text-slate-500">Aparecen solos cuando abren la app. Poneles un nombre que reconozcas. Los "de prueba" reciben cada versión nueva primero: elegí los que usa alguien que avisa si algo anda mal, no la PC de un operario.</div>
+            <div class="mt-2 overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-xs uppercase text-slate-400"><th class="py-1">Equipo</th><th class="px-2">Usuario</th><th class="px-2">Usa</th><th class="px-2">Visto</th><th class="px-2 text-center">Canal</th><th></th></tr></thead><tbody>${filasEq || '<tr><td colspan="6" class="py-3 text-center text-slate-400">Sin equipos todavía</td></tr>'}</tbody></table></div></div>
+          <details class="mt-5 rounded-xl border border-slate-200 p-4"><summary class="cursor-pointer font-black text-slate-800">📜 Historial</summary>
+            <div class="mt-2 space-y-1 text-xs">${(c.historial || []).slice().reverse().map(h => `<div><span class="font-mono">${esc(h.v)}</span> · ${fHora(h.t)} · ${esc(h.como)}</div>`).join('') || '<div class="text-slate-400">Sin cambios todavía</div>'}</div></details>`;
+        const hacer = async (body, ok) => {
+          try { info = await api(Object.assign({ action: 'canalConfig' }, body)); pintar(w); if (ok) toast(ok); }
+          catch (e) { toast('No se pudo: ' + e.message); }
+        };
+        const q = s => w.querySelector(s);
+        q('.vc-pasar') && (q('.vc-pasar').onclick = () => { if (confirm(`¿Pasar la versión ${c.ultima} a TODOS los equipos ahora?`)) hacer({ pasarATodos: true }, '✓ La versión nueva llega a todos en unos minutos'); });
+        q('.vc-frenar') && (q('.vc-frenar').onclick = () => hacer({ frenar: true }, '⏸ Frenada'));
+        q('.vc-soltar') && (q('.vc-soltar').onclick = () => hacer({ frenar: false }, '▶ Freno suelto'));
+        q('.vc-desfijar') && (q('.vc-desfijar').onclick = () => { if (confirm('¿Quitar la vuelta atrás? Cada equipo vuelve a su canal (la estable o, los de prueba, la última).')) hacer({ fijar: '' }, '✓ Listo'); });
+        q('.vc-fijar').onclick = () => {
+          const v = q('.vc-ver').value; if (!v) return;
+          if (confirm(`¿Volver TODOS los equipos a la versión ${v}?\n\nCada equipo cambia en unos minutos o al abrir la app.`)) hacer({ fijar: v }, '↩️ Todos los equipos vuelven a la ' + v);
+        };
+        q('.vc-horas').onchange = e => hacer({ horas: Number(e.target.value) }, '✓ Guardado');
+        w.querySelectorAll('.vc-prueba').forEach(b => b.onchange = () => hacer({ prueba: { [b.dataset.id]: b.checked } }, b.checked ? '🧪 Equipo de prueba' : 'Ya no es de prueba'));
+        w.querySelectorAll('.vc-nombre').forEach(i => i.onchange = () => hacer({ nombres: { [i.dataset.id]: i.value.trim() } }, '✓ Nombre guardado'));
+        w.querySelectorAll('.vc-olvidar').forEach(b => b.onclick = () => hacer({ olvidar: b.dataset.id }, 'Quitado'));
+      }
+      async function abrir() {
+        if (!esAdmin()) { toast('Solo el administrador ve las versiones'); return; }
+        try { $('inoferAvisosPanel') && $('inoferAvisosPanel').classList.add('hidden'); } catch (e) { }
+        const w = ventana();
+        if (!enNube()) { w.querySelector('.vc-cuerpo').innerHTML = '<div class="rounded-lg bg-amber-50 p-3 text-amber-800">Las versiones necesitan la conexión a la nube.</div>'; return; }
+        try { await sync({ web: '' }); } catch (e) { }
+        try { await cargarLista(); info = await api({ action: 'canalInfo' }); pintar(w); }
+        catch (e) { w.querySelector('.vc-cuerpo').innerHTML = '<div class="rounded-lg bg-rose-50 p-3 text-rose-800">No se pudo leer: ' + esc(e.message) + '</div>'; }
+      }
+      window.inoferVersiones = { abrir, sync, estado: () => ultimo, info: () => info, revisarAdmin };
+    })();
+  </script>

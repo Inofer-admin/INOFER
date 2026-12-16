@@ -73,7 +73,7 @@
             let n = 0; const ahora = Date.now();
             Object.values(w.machines).forEach(md => ((md && md.items) || []).forEach(it => { const t = /^gi-(?:sis-)?(\d{12,})$/.exec(String(it && it.id || '')); if (t && !it.sinc && ahora - Number(t[1]) < 15000) { it.sinc = 1; n++; } }));
             if (n) saveGanttWeeks();
-          } catch (e) { }
+          } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P46 completar'); }
         }, 0);
       });
 
@@ -110,7 +110,7 @@
           });
           if (toco) semanas++;
         });
-        if (semanas && !opc.sinGuardar) { try { saveGanttWeeks(); } catch (e) { } try { renderGanttView(); } catch (e) { } if (piezas) { try { showToast(`✓ Gantt: ${piezas} pieza${piezas > 1 ? 's' : ''} cargada${piezas > 1 ? 's' : ''} a mano se actualizaron con los datos de la base`); } catch (e) { } } }
+        if (semanas && !opc.sinGuardar) { try { saveGanttWeeks(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P46 iso'); } try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P46 iso#2'); } if (piezas) { try { showToast(`✓ Gantt: ${piezas} pieza${piezas > 1 ? 's' : ''} cargada${piezas > 1 ? 's' : ''} a mano se actualizaron con los datos de la base`); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P46 iso#3'); } } }
         return { semanas, piezas };
       };
       window.inoferGanttBuscarPieza = buscar;
@@ -118,10 +118,10 @@
       // al abrir la ventana: limpiar el aviso; al elegir una OP: mostrar los datos de la base de esa pieza
       document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.add-piece-to-mach-btn, #assignOrderToGanttBtn'); if (!b) return; setTimeout(() => { preparar(); const i = $('inoferGanttPartInfo'); if (i) i.innerHTML = ''; const d = $('ganttModalDesc'); if (d) d.__auto = true; const r = $('ganttModalStdRate'); if (r) r.__tocado = false; const p = $('ganttModalPart'); if (p && p.value) completar(false, true); }, 0); });
       document.addEventListener('change', ev => { if (ev.target && ev.target.id === 'ganttModalOrderSelect') setTimeout(() => completar(false, true), 0); });
-      function iniciar() { try { preparar(); } catch (e) { } }
+      function iniciar() { try { preparar(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P46 iniciar'); } }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 50)); else setTimeout(iniciar, 50);
       window.addEventListener('load', () => setTimeout(iniciar, 300));
       // corrige lo cargado cuando ya está la base (que viene de la nube) y cada tanto por si llegan semanas de otro equipo
-      setInterval(() => { try { iniciar(); if (typeof inoferSession !== 'undefined' && inoferSession && !document.hidden) window.inoferSincGanttBase(); } catch (e) { } }, 12000);
+      setInterval(() => { try { iniciar(); if (typeof inoferSession !== 'undefined' && inoferSession && !document.hidden) window.inoferSincGanttBase(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P46 iniciar#2'); } }, 12000);
     })();
   </script>

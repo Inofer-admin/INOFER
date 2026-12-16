@@ -50,7 +50,7 @@
       });
       const dias = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
       let fechas = null;
-      try { fechas = getWeekDaysDates(week.startDate || '2026-09-14'); } catch (e) { }
+      try { fechas = getWeekDaysDates(week.startDate || '2026-09-14'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferConflictosGantt'); }
       Object.keys(porDia).forEach(k => {
         const lista = porDia[k];
         const maqs = [...new Set(lista.map(x => x.mach))];
@@ -105,14 +105,14 @@
           <div class="mb-1 text-sm font-extrabold text-orange-300">⚠️ Portamolde en uso en dos máquinas a la vez</div>
           <p class="mb-1.5 text-orange-200/80">Estas piezas salen del mismo molde base y no pueden estar en máquina al mismo tiempo. Mové una de ellas a otro día o a la misma máquina (como cambio de versión).</p>
           <ul class="list-disc space-y-0.5 pl-5">${cg.map(c => `<li><b>${inoferEsc(c.dia)}</b> · Portamolde <b>${inoferEsc(c.pm)}</b>: ${c.lista.map(x => `${inoferEsc(x.part)} en <b>${inoferEsc(x.mach)}</b>`).join(' y ')}</li>`).join('')}</ul>` : '');
-      } catch (e) { }
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferRevisarPortamoldes'); }
       try {
         const co = inoferConflictosOrdenes();
         inoferAvisoBox('inoferPmAvisoOrdenes', 'viewOrders', co.length ? `
           <div class="mb-1 text-sm font-extrabold text-orange-300">⚠️ Órdenes en proceso con el mismo portamolde</div>
           <p class="mb-1.5 text-orange-200/80">Estas órdenes usan piezas del mismo molde base: no se pueden producir al mismo tiempo.</p>
           <ul class="list-disc space-y-0.5 pl-5">${co.map(c => `<li>Portamolde <b>${inoferEsc(c.pm)}</b>: ${c.ordenes.map(o => `OP ${inoferEsc(o.ordNumber)} (${inoferEsc(o.part)} · ${inoferEsc(o.machine)})`).join(' y ')}</li>`).join('')}</ul>` : '');
-      } catch (e) { }
+      } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferRevisarPortamoldes#2'); }
     }
 
     function inoferInfoPortamoldeForm() {
@@ -171,8 +171,8 @@
     }
     function inoferCargarListadoMoldesBase(silencioso) {
       const r = inoferAplicarMoldesBase();
-      if (r.asignadas) { savePartsCatalog(); try { renderPartsCatalogView(); } catch (e) { } }
-      try { localStorage.setItem('tablero_inyectoras_moldesbase_v1', '1'); } catch (e) { }
+      if (r.asignadas) { savePartsCatalog(); try { renderPartsCatalogView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferCargarListadoMoldesBase'); } }
+      try { localStorage.setItem('tablero_inyectoras_moldesbase_v1', '1'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferCargarListadoMoldesBase#2'); }
       if (!silencioso || r.asignadas) showToast(`Moldes base cargados: ${r.asignadas} piezas nuevas con portamolde · ${r.yaTenian} ya lo tenían · ${r.sinDato} sin dato en el listado`);
       return r;
     }
@@ -182,11 +182,11 @@
       window.applyCloudModules = function () {
         const out = _inoferApplyModsMB.apply(this, arguments);
         try {
-          let hecho = false; try { hecho = localStorage.getItem('tablero_inyectoras_moldesbase_v1') === '1'; } catch (e) { }
+          let hecho = false; try { hecho = localStorage.getItem('tablero_inyectoras_moldesbase_v1') === '1'; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferCargarListadoMoldesBase#3'); }
           if (!hecho && inoferSession && inoferCan('catalogo', 'edit') && (partsCatalog || []).length) {
             setTimeout(() => inoferCargarListadoMoldesBase(true), 800);
           }
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferCargarListadoMoldesBase#4'); }
         return out;
       };
     }
@@ -225,8 +225,8 @@
       const lista = inoferGruposPortamolde()[inoferPmNorm(pm)] || [];
       lista.forEach(x => { x.armada = String(x.part) === String(part); });
       savePartsCatalog();
-      try { renderPartsCatalogView(); } catch (e) { }
-      try { renderGanttView(); } catch (e) { }
+      try { renderPartsCatalogView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferSetArmada'); }
+      try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferSetArmada#2'); }
       showToast(part ? `Portamolde ${inoferPmNorm(pm)}: ahora está armada la ${part}` : `Portamolde ${inoferPmNorm(pm)}: sin versión armada`);
     }
     function inoferRenderPanelPortamoldes() {
@@ -268,8 +268,8 @@
           }).join('')}</tbody></table></div>`
         : '<p class="text-[11px] text-slate-500">Todavía no hay piezas con portamolde. Cargalo en el campo "🧩 Portamolde" de cada pieza.</p>'}`;
       const fi = document.getElementById('inoferPmFiltro');
-      if (fi) fi.addEventListener('input', () => { window.__inoferPmFiltro = fi.value; const pos = fi.selectionStart; inoferRenderPanelPortamoldes(); const n = document.getElementById('inoferPmFiltro'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { } } });
-      try { inoferLockControls(); } catch (e) { }
+      if (fi) fi.addEventListener('input', () => { window.__inoferPmFiltro = fi.value; const pos = fi.selectionStart; inoferRenderPanelPortamoldes(); const n = document.getElementById('inoferPmFiltro'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferRenderPanelPortamoldes'); } } });
+      try { inoferLockControls(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferRenderPanelPortamoldes#2'); }
     }
     document.addEventListener('change', ev => {
       const el = ev.target;
@@ -355,13 +355,13 @@
       if (typeof orig !== 'function') return;
       window[fn] = function () {
         const r = orig.apply(this, arguments);
-        try { inoferActualizarListaPortamoldes(); inoferRevisarPortamoldes(); if (fn === 'renderPartsCatalogView') inoferRenderPanelPortamoldes(); } catch (e) { }
+        try { inoferActualizarListaPortamoldes(); inoferRevisarPortamoldes(); if (fn === 'renderPartsCatalogView') inoferRenderPanelPortamoldes(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferChoqueManual'); }
         return r;
       };
     });
     const _inoferSaveCatOrig = window.savePartsCatalog;
     if (typeof _inoferSaveCatOrig === 'function') {
-      window.savePartsCatalog = function () { const r = _inoferSaveCatOrig.apply(this, arguments); try { inoferActualizarListaPortamoldes(); inoferRevisarPortamoldes(); } catch (e) { } return r; };
+      window.savePartsCatalog = function () { const r = _inoferSaveCatOrig.apply(this, arguments); try { inoferActualizarListaPortamoldes(); inoferRevisarPortamoldes(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferChoqueManual#2'); } return r; };
     }
     const _inoferSaveGanttOrig = window.saveGanttWeeks;
     if (typeof _inoferSaveGanttOrig === 'function') {
@@ -371,7 +371,7 @@
           inoferRevisarPortamoldes();
           const c = inoferConflictosGantt(getActiveGanttWeek());
           if (c.length) showToast(`⚠️ Ojo: ${c[0].lista.map(x => x.part).join(' y ')} comparten portamolde (${c[0].pm}) y quedaron el mismo día en máquinas distintas`);
-        } catch (e) { }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferChoqueManual#3'); }
         return r;
       };
     }
@@ -383,7 +383,7 @@
       if (!item) return;
       item.portamolde = inoferPmNorm(el.value);
       savePartsCatalog();
-      try { renderPartsCatalogView(); } catch (e) { }
+      try { renderPartsCatalogView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P04 inoferChoqueManual#4'); }
       const h = inoferPortamoldeHermanas(item);
       showToast(item.portamolde ? `Portamolde ${item.portamolde} guardado${h.length ? ' · comparte con ' + h.map(x => x.part).join(', ') : ''}` : 'Pieza marcada como molde único');
     });

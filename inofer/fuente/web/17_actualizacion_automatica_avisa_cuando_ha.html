@@ -60,8 +60,17 @@
         var url = esJava ? '/api/actualizar?t=' + Date.now() : 'version.json?t=' + Date.now();
         var pedir = function (u) { return fetch(u, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); };
         pedir(url).catch(function () { return esJava ? pedir('/api/version?t=' + Date.now()) : null; }).then(function (j) {
-          if (j && j.web && cmpVer(j.web, actual) > 0) { pendiente = j.web; intentar(); return; }
-          if (esJava) porVentana();
+          // (16/12/2026) Canal de versiones (parte 54): la nube dice qué versión usa este equipo.
+          // '' = la última publicada (como antes); una versión = quedarse en esa (equipos que no son de prueba, o vuelta atrás).
+          var sync = window.inoferCanalSync ? window.inoferCanalSync(j || {}).catch(function () { return null; }) : Promise.resolve(null);
+          return sync.then(function (obj) {
+            var C = window.__inoferCanal || {};
+            if (obj === null || obj === undefined) obj = C.objetivo || ''; // sin nube: lo último que dijo
+            if (obj) { if (obj !== actual) { pendiente = obj; intentar(); } return; }
+            if (C.archivada) { pendiente = (j && j.web) || 'ultima'; intentar(); return; }
+            if (j && j.web && cmpVer(j.web, actual) > 0) { pendiente = j.web; intentar(); return; }
+            if (esJava) porVentana();
+          });
         }).catch(function () { if (esJava) porVentana(); });
       }
       // Programa de la PC: si Java no llega a GitHub (proxy o antivirus), la ventana baja las pantallas y se las pasa al programa

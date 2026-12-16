@@ -38,6 +38,14 @@ rm -f $B/INOFER.jar; (cd $B/classes && jar cfm ../INOFER.jar ../MF @../lista.txt
 
 mkdir -p "$OUT"
 cp $SRC/res/web/index.html $SRC/res/web/manifest.webmanifest $SRC/res/web/sw.js "$OUT/"
+# Canal de versiones (16/12/2026): se guarda cada versión publicada en versiones/<v>.html (con <base href="../"> para
+# que sus archivos sigan saliendo de inofer/) + versiones/lista.json. Así el admin puede volver todos los equipos a una
+# anterior desde la app (🧪 Versiones). Quedan las últimas 8.
+mkdir -p "$OUT/versiones"
+sed '0,/<head>/s//<head><base href="..\/">/' "$SRC/res/web/index.html" > "$OUT/versiones/$VWEB.html"
+grep -q '<base href="../">' "$OUT/versiones/$VWEB.html" || { echo "✗ No se pudo armar versiones/$VWEB.html"; exit 1; }
+ls "$OUT/versiones" | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.html$' | sort -r | tail -n +9 | while read f; do rm -f "$OUT/versiones/$f"; done
+node -e "const fs=require('fs'),d=process.argv[1];const v=fs.readdirSync(d).filter(f=>/^\d{4}\.\d{2}\.\d{2}\.\d{2}\.html$/.test(f)).map(f=>f.slice(0,-5)).sort().reverse();fs.writeFileSync(d+'/lista.json',JSON.stringify(v.map(x=>({v:x})),null,1)+'\n');" "$OUT/versiones"
 rm -rf "$OUT/icons"; cp -r $SRC/res/web/icons "$OUT/"
 # Material para las tiendas (capturas) y política de privacidad: fuera del .jar
 rm -rf "$OUT/tienda"; cp -r $SRC/tienda "$OUT/tienda"; cp $SRC/tienda/privacidad.html "$OUT/privacidad.html"; cp $SRC/tienda/lote.html "$OUT/lote.html"; cp $SRC/tienda/fardo.html "$OUT/fardo.html"
@@ -46,6 +54,7 @@ SHA=$(sha256sum "$OUT/INOFER.jar" | cut -d' ' -f1)
 cat > "$OUT/version.json" <<EOF
 {
   "web": "$VWEB",
+  "urgente": $([ "$URGENTE" = "1" ] && echo true || echo false),
   "jar": "$VJAR",
   "jarSha256": "$SHA"
 }

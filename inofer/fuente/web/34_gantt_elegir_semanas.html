@@ -112,17 +112,17 @@
           res.semanas.push(...r.monthWeekCodes); res.prog += r.scheduledPartsCount; res.crit += r.criticalPartsCount; res.comp += r.sharedMoldsScheduledCount; res.ops += r.createdOrdersCount; res.sinLugar += r.lotesSinLugar || 0;
         });
         if (res.semanas.length) activeGanttWeekCode = res.semanas[0];
-        try { saveGanttWeeks(); } catch (e) { } try { saveProductionOrders(); } catch (e) { }
-        try { refreshAll(); } catch (e) { } try { renderGanttView(); } catch (e) { }
+        try { saveGanttWeeks(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P34 montar'); } try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P34 montar#2'); }
+        try { refreshAll(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P34 montar#3'); } try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P34 montar#4'); }
         const ban = $('autoGanttResultBanner');
         if (ban) { ban.classList.remove('hidden'); ban.innerHTML = `✅ <strong>Gantt armado: Sem ${cods[0].num}${cods.length > 1 ? ' a Sem ' + cods[cods.length - 1].num : ''}</strong> (${rango(cods[0].lunes).split(' al ')[0]} al ${rango(cods[cods.length - 1].lunes).split(' al ')[1]}). Se programaron <strong>${res.prog} lotes</strong>${res.crit ? ` (con ${res.crit} piezas 🔴 urgentes primero)` : ''}${res.ops ? ` y ${res.ops} órdenes de producción` : ''}.${res.sinLugar ? ` <span class="text-amber-300">⚠️ ${res.sinLugar} lote${res.sinLugar === 1 ? '' : 's'} no entraron (lote mínimo o capacidad): sumá semanas o más horas por día.</span>` : ''}`; }
-        try { showToast(`Gantt armado: ${res.semanas.join(', ')}`); } catch (e) { }
+        try { showToast(`Gantt armado: ${res.semanas.join(', ')}`); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P34 montar#5'); }
         pintar();
         return res;
       };
       window.inoferSelectorSemanas = { pintar, codigoSemana, cargaSemana };
 
-      let n = 0; const t = setInterval(() => { try { if (montar() || ++n > 60) clearInterval(t); } catch (e) { } }, 1000);
-      document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#toggleAutoGanttPanelBtn, [data-gt-sec], #gtAuto')) setTimeout(() => { try { montar(); pintar(); } catch (er) { } }, 150); });
+      let n = 0; const t = setInterval(() => { try { if (montar() || ++n > 60) clearInterval(t); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P34 montar#6'); } }, 1000);
+      document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#toggleAutoGanttPanelBtn, [data-gt-sec], #gtAuto')) setTimeout(() => { try { montar(); pintar(); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P34 montar#7'); } }, 150); });
     })();
   </script>

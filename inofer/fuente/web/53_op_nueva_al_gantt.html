@@ -23,7 +23,7 @@
       const n0 = v => Math.round(Number(v) || 0).toLocaleString('es-AR');
       const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-      const toast = t => { try { showToast(t); } catch (e) { } };
+      const toast = t => { try { showToast(t); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P53 toast'); } };
       const semanas = () => (typeof ganttWeeksData !== 'undefined' && ganttWeeksData) ? ganttWeeksData : {};
       const ordenes = () => (typeof productionOrders !== 'undefined' && Array.isArray(productionOrders) ? productionOrders : []);
       const maqDe = o => (window.inoferCargaRapida && inoferCargaRapida.maqDeOrden) ? inoferCargaRapida.maqDeOrden(o) : '';
@@ -153,16 +153,16 @@
           marcar(o, { resultado: completa ? 'puesta' : 'parcial', maq: m, puesto, falta: objetivo - puesto, texto });
           saveGanttWeeks();
           guardarOrdenes();
-          try { const v = document.getElementById('viewGantt'); if (v && !v.classList.contains('hidden')) renderGanttView(); } catch (e) { }
+          try { const v = document.getElementById('viewGantt'); if (v && !v.classList.contains('hidden')) renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P53 ponerOp'); }
           if (opc.aviso) setTimeout(() => toast(texto), 300);
           return { resultado: completa ? 'puesta' : 'parcial', texto };
         } catch (e) {
-          try { Object.keys(semanas()).forEach(k => delete semanas()[k]); Object.assign(semanas(), JSON.parse(copia)); } catch (e2) { }
+          try { Object.keys(semanas()).forEach(k => delete semanas()[k]); Object.assign(semanas(), JSON.parse(copia)); } catch (e2) { typeof inoferTapado === 'function' && inoferTapado(e2, 'P53 ponerOp#2'); }
           if (window.inoferError) inoferError(e, 'OP nueva al Gantt');
           return null;
         }
       }
-      function guardarOrdenes() { try { saveProductionOrders(); } catch (e) { } }
+      function guardarOrdenes() { try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P53 guardarOrdenes'); } }
 
       // OP creadas en otros equipos (o por alguien sin permiso de Gantt): las pone el primer equipo que puede
       function revisar(opc) {
@@ -172,10 +172,10 @@
         ordenes().forEach(o => {
           if (!o || o.gantt || o.ganttAuto) return;
           const t = creadaAt(o); if (!t || t < DESDE || ahora - t < 90000) return;
-          try { ponerOp(o, { aviso: true }); } catch (e) { }
+          try { ponerOp(o, { aviso: true }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P53 revisar'); }
         });
       }
-      setInterval(() => { try { revisar(); } catch (e) { } }, 20000);
+      setInterval(() => { try { revisar(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P53 revisar#2'); } }, 20000);
 
       // avisos en la 🔔 para quien programa: OP que no entraron (o no entraron completas)
       // 'parcial': sigue hasta que la OP se vincula (📅 Del Gantt) o se cierra; 'sinLugar'/'piston': hasta que alguien la programa en su máquina
@@ -184,7 +184,7 @@
       window.inoferAvisosExtra = (window.inoferAvisosExtra || []).concat([() => {
         if (!puede()) return [];
         return pendientes().map(o => ({
-          id: 'opgantt-' + o.id, ico: '📅', color: 'amber', abrir: () => { try { switchTab('gantt'); } catch (e) { } },
+          id: 'opgantt-' + o.id, ico: '📅', color: 'amber', abrir: () => { try { switchTab('gantt'); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P53 pendientes'); } },
           txt: `OP <b>${esc(o.ordNumber)}</b> · ${esc(o.part)} (${esc(o.ganttAuto.maq || maqDe(o))}) ${o.ganttAuto.resultado === 'parcial' ? `entró en parte al Gantt: faltan <b>${n0(o.ganttAuto.falta)}</b> u` : (o.ganttAuto.resultado === 'piston' ? `no se puso en el Gantt: la máquina no tiene pistón de ${esc(o.ganttAuto.mm)} mm` : 'no se puso en el Gantt: no hay lugar en 5 semanas')}`,
           sub: 'Programala a mano en el Gantt o en otra máquina', acciones: [['opgantt', 'Ir al Gantt']]
         }));

@@ -11,7 +11,7 @@
       const norm = window.inoferNormTxt || (s => String(s || '').toLowerCase().trim());
       const pad = n => String(n).padStart(2, '0');
       const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
-      const toast = m => { try { showToast(m); } catch (e) { } };
+      const toast = m => { try { showToast(m); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P48 toast'); } };
       const ordenes = () => (typeof productionOrders !== 'undefined' && Array.isArray(productionOrders) ? productionOrders : []);
       const catArr = () => (typeof partsCatalog !== 'undefined' && Array.isArray(partsCatalog)) ? partsCatalog : [];
       const MAQS = () => (typeof GANTT_MACHINES_CONFIG !== 'undefined' ? GANTT_MACHINES_CONFIG : []);
@@ -49,10 +49,10 @@
         };
         productionOrders.unshift(o);
         selectedOrderId = o.id;
-        try { saveProductionOrders(); } catch (e) { }
-        try { renderProductionOrdersView(); } catch (e) { }
+        try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P48 crear'); }
+        try { renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P48 crear#2'); }
         // (16/12/2026) la OP nueva se pone sola en el Gantt de su máquina (parte 53)
-        try { if (window.inoferOpAlGantt && !d.sinGantt) setTimeout(() => { try { inoferOpAlGantt(o); } catch (e) { } }, 0); } catch (e) { }
+        try { if (window.inoferOpAlGantt && !d.sinGantt) setTimeout(() => { try { inoferOpAlGantt(o); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P48 crear#3'); } }, 0); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P48 crear#4'); }
         return o;
       }
       window.inoferCrearOrden = crear;
@@ -103,7 +103,7 @@
             const ids = new Set(L.map(o => o.id));
             productionOrders = productionOrders.filter(o => !ids.has(o.id));
             if (!productionOrders.some(o => o.id === selectedOrderId)) selectedOrderId = productionOrders.length ? productionOrders[0].id : null;
-            try { saveProductionOrders(); renderProductionOrdersView(); } catch (er) { }
+            try { saveProductionOrders(); renderProductionOrdersView(); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P48 info'); }
             toast(`🗑️ Se borraron ${L.length} órdenes de ejemplo`);
             t.parentElement.remove();
           }
@@ -121,7 +121,7 @@
           const o = crear({ part, maq, qty, numero: /^\d+$/.test(numero) ? numero.padStart(8, '0') : numero });
           w.remove();
           toast(`✓ OP ${o.ordNumber} creada: ${o.part} en la ${maq}`);
-          try { switchOrderSubTab('front'); } catch (er) { }
+          try { switchOrderSubTab('front'); } catch (er) { typeof inoferTapado === 'function' && inoferTapado(er, 'P48 info#2'); }
         });
         setTimeout(() => $('noPieza').focus(), 50);
       }

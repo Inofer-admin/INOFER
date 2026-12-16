@@ -1,5 +1,6 @@
 {
-  "web": "2026.12.16.02",
-  "jar": "2.8",
-  "jarSha256": "87f5b2c8acd7c7e1507b4cf6d572f94e6efa9deefdcba5dd422ab72676e03c04"
+  "web": "2026.12.16.04",
+  "urgente": false,
+  "jar": "2.9",
+  "jarSha256": "d1c304cab991b253dba8cb89d3dd2e808fac401a6cb42967c1bc347e086978b4"
 }

@@ -12,11 +12,16 @@ const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'inofer-pruebas-'))
 fs.writeFileSync(path.join(tmp, 'servidor_nucleo.js'), '// INOFER_NUCLEO_OK\n' + fs.readFileSync(path.join(FUENTE, 'servidor', 'servidor.gs'), 'utf8') + '\nreturn { doGet: doGet, doPost: doPost, restablecerClaveAdmin: restablecerClaveAdmin, enviarInformeSemanal: enviarInformeSemanal, copiaDeSeguridad: copiaDeSeguridad, revisarAvisosPush_: revisarAvisosPush_, turnoInformeCerca_: turnoInformeCerca_ };\n');
 fs.writeFileSync(path.join(tmp, 'servidor.js'), fs.readFileSync(path.join(FUENTE, 'servidor', 'cargador.js'), 'utf8')); // como publicar.sh: servidor.js = cargador seguro
 const html = fs.readFileSync(path.join(FUENTE, 'res', 'web', 'index.html'), 'utf8');
+const VERSIONES_PRUEBA = ['2026.01.01.01', '2026.01.02.01'];
 
 function web() {
   return http.createServer((req, res) => {
     const u = req.url.split('?')[0];
     if (u === '/' || u === '/index.html') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(html); return; }
+    // (16/12/2026) canal de versiones: como publicar.sh, versiones/<v>.html = la página con <base href="../"> y otra versión
+    if (u === '/versiones/lista.json') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(VERSIONES_PRUEBA.map(v => ({ v })))); return; }
+    const mv = /^\/versiones\/(\d{4}\.\d{2}\.\d{2}\.\d{2})\.html$/.exec(u);
+    if (mv && VERSIONES_PRUEBA.includes(mv[1])) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(html.replace(/name="inofer-version" content="[^"]*"/, 'name="inofer-version" content="' + mv[1] + '"').replace('<head>', '<head><base href="../">')); return; }
     const f = path.join(FUENTE, 'res', 'web', u.replace(/\.\./g, ''));
     if (fs.existsSync(f) && fs.statSync(f).isFile()) { res.end(fs.readFileSync(f)); return; }
     res.statusCode = 404; res.end('');
@@ -2258,6 +2263,98 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(!r.auto3 && r.suma3 === 0, 'tocó una OP vieja: ' + JSON.stringify(r));
       ok(r.r4 === 'parcial' && !r.gantt4 && r.aviso4 && r.falta4, 'OP que no entra: ' + JSON.stringify(r));
       ok(r.suma5 === undefined || (r.suma5 === 250 && r.r5 === 'puesta'), '+ Nueva orden no la puso en el Gantt: ' + JSON.stringify(r));
+    });
+    await prueba('Errores atrapados en silencio (catch) del guardado, Gantt y órdenes llegan al registro sin llenarlo (16/12/2026)', async () => {
+      const pedir = ruta => new Promise((res, rej) => http.get(`http://127.0.0.1:${PUERTO_NUBE}` + ruta, r => { let b = ''; r.on('data', c => b += c); r.on('end', () => res(b)); }).on('error', rej));
+      const hoja = async () => (JSON.parse(await pedir('/__state')).sheets.BD_Errores || []).slice(1);
+      await A.evaluate(async () => { await window.__inoferErr.enviar(); await inoferCloudPost({ action: 'errBorrar', todo: true, token: inoferAuthToken() }); });
+      const r = await A.evaluate(async () => {
+        inoferTapado(new Error('Prueba tapado fila 1'), 'P99 prueba'); inoferTapado(new Error('Prueba tapado fila 2'), 'P99 prueba');
+        const n1 = await window.__inoferErr.enviar();
+        inoferTapado(new Error('Prueba tapado fila 3'), 'P99 prueba'); // dentro de los 30 min: no se vuelve a mandar
+        const n2 = await window.__inoferErr.enviar();
+        let roto = 'no'; try { inoferTapado(undefined, undefined); inoferTapado(null); } catch (e) { roto = e.message; }
+        const enCodigo = /inoferTapado\(e, 'P01/.test(document.documentElement.innerHTML) || document.documentElement.innerHTML.indexOf("P01 applyCloudModules gantt") >= 0;
+        return { n1, n2, roto, enCodigo };
+      });
+      const filas = (await hoja()).filter(f => /Prueba tapado/.test(f[6]));
+      ok(r.n1 >= 1 && r.n2 === 0 && r.roto === 'no', 'tapado: ' + JSON.stringify(r));
+      ok(filas.length === 1 && filas[0][1] === 'tapado' && filas[0][8] === '2' && /P99 prueba/.test(filas[0][6]), 'fila del tapado: ' + JSON.stringify(filas));
+      ok(r.enCodigo, 'los catch de la app no avisan al registro');
+    });
+    await prueba('Canal de versiones: equipos de prueba, pasa sola si no hay errores nuevos, volver atrás y salto antes de que corra la app (16/12/2026)', async () => {
+      const pedir = ruta => new Promise((res, rej) => http.get(`http://127.0.0.1:${PUERTO_NUBE}` + ruta, r => { let b = ''; r.on('data', c => b += c); r.on('end', () => res(b)); }).on('error', rej));
+      const run = code => pedir('/__run?f=' + encodeURIComponent('(function(){ ' + code + ' })'));
+      const V = await A.evaluate(() => document.querySelector('meta[name="inofer-version"]').content);
+      const VN = '2099.01.01.01', VO = '2026.01.01.01';
+      const canal = (eq, ult, extra) => A.evaluate(async a => inoferCloudPost(Object.assign({ action: 'canal', equipo: a.eq, nombre: 'Prueba ' + a.eq, version: a.ult, ultima: a.ult }, a.extra || {})), { eq, ult, extra });
+      const cfg = body => A.evaluate(async b => inoferCloudPost(Object.assign({ action: 'canalConfig', token: inoferAuthToken() }, b)), body);
+      await A.evaluate(async () => { await inoferCloudPost({ action: 'errBorrar', todo: true, token: inoferAuthToken() }); });
+      // 0) sin equipos de prueba todos van a la última, como antes
+      let r = await canal('eq-pruebaaaa1', V); ok(r.status === 'ok' && r.objetivo === '' && r.estable && !r.hayPrueba, 'arranque: ' + JSON.stringify(r));
+      await canal('eq-comuuuun1', V);
+      // 1) un operario no puede configurar
+      const noAdm = await A.evaluate(async () => { const ses = await inoferCloudPost({ action: 'login', usuario: 'operario', clave: 'oper11' }); return (await inoferCloudPost({ action: 'canalConfig', token: ses.token, fijar: '2026.01.01.01' })).error; });
+      ok(noAdm === 'permiso', 'un no admin pudo cambiar el canal: ' + noAdm);
+      // 2) marcar equipo de prueba: la versión nueva solo le llega a él
+      r = await cfg({ prueba: { 'eq-pruebaaaa1': true }, nombres: { 'eq-pruebaaaa1': 'PC de prueba' } });
+      ok(r.status === 'ok' && r.canal.hayPrueba && r.equipos['eq-pruebaaaa1'].n === 'PC de prueba', 'no marcó el equipo de prueba: ' + JSON.stringify(r).slice(0, 300));
+      r = await canal('eq-pruebaaaa1', VN); ok(r.objetivo === '' && r.esPrueba && r.ultima === VN, 'el de prueba no recibe la nueva: ' + JSON.stringify(r));
+      r = await canal('eq-comuuuun1', VN); ok(r.objetivo === V && !r.esPrueba, 'el equipo común debería quedarse en la estable ' + V + ': ' + JSON.stringify(r));
+      // 3) pasado el tiempo de prueba, con un error NUEVO de esa versión queda retenida
+      await run("var p=PropertiesService.getScriptProperties(); var c=JSON.parse(p.getProperty('INOFER_CANAL')); c.vistas['" + VN + "']=new Date(Date.now()-48*3600000).toISOString(); p.setProperty('INOFER_CANAL', JSON.stringify(c));");
+      await A.evaluate(async vn => inoferCloudPost({ action: 'errReportar', errores: [{ origen: 'pantalla', mensaje: 'Error que trajo la versión nueva', version: vn, veces: 1 }] }), VN);
+      r = await canal('eq-comuuuun1', VN); ok(r.objetivo === V, 'pasó a todos aunque trajo un error nuevo: ' + JSON.stringify(r));
+      let info = await cfg({}); ok(info.canal.retenida && info.canal.retenida.v === VN && info.canal.retenida.n === 1, 'no quedó retenida: ' + JSON.stringify(info.canal.retenida));
+      // 4) sin errores nuevos pasa sola a todos
+      await A.evaluate(async () => { await inoferCloudPost({ action: 'errBorrar', todo: true, token: inoferAuthToken() }); });
+      r = await canal('eq-comuuuun1', VN); ok(r.objetivo === '' && r.estable === VN, 'no pasó sola a todos: ' + JSON.stringify(r));
+      // 5) volver atrás: todos (los de prueba también) a una versión puntual; y quitarla
+      r = await cfg({ fijar: VO }); ok(r.canal.fijada === VO, 'no fijó: ' + JSON.stringify(r.canal));
+      r = await canal('eq-pruebaaaa1', VN); ok(r.objetivo === VO && r.fijada === VO, 'el de prueba no volvió atrás: ' + JSON.stringify(r));
+      r = await cfg({ fijar: '' }); r = await canal('eq-pruebaaaa1', VN); ok(r.objetivo === '' && !r.fijada, 'no se quitó la vuelta atrás: ' + JSON.stringify(r));
+      ok((await cfg({ fijar: 'cualquiera' })).status === 'error', 'aceptó una versión inválida');
+      // 6) "urgente" (arreglo) pasa enseguida aunque haya equipos de prueba
+      r = await canal('eq-pruebaaaa1', '2099.01.02.01', { urgente: true }); ok(r.estable === '2099.01.02.01', 'urgente no pasó a todos: ' + JSON.stringify(r));
+      // 7) el registro quedó en el historial y en el Registro de cambios
+      info = await cfg({}); ok(info.canal.historial.some(h => /admin volvió/.test(h.como)) && info.canal.historial.some(h => /urgente/.test(h.como)) && info.canal.historial.some(h => /automático/.test(h.como)), 'historial incompleto: ' + JSON.stringify(info.canal.historial));
+      // limpiar para el resto de las pruebas: sin equipos de prueba y estable = la actual
+      await cfg({ prueba: { 'eq-pruebaaaa1': false }, olvidar: 'eq-comuuuun1' });
+      await run("var p=PropertiesService.getScriptProperties(); p.deleteProperty('INOFER_CANAL'); p.deleteProperty('INOFER_CANAL_EQUIPOS');");
+      // 8) en el navegador: el salto ocurre ANTES de que corra el resto de la página
+      const ctx = await b.newContext({ serviceWorkers: 'block' });
+      await ctx.route(/fonts\.g|xlsx\.full/, x => x.fulfill({ body: '', contentType: 'text/css' }));
+      await ctx.route(/cdn\.|jsdelivr|unpkg|cdnjs|script\.google\.com/, x => x.abort()); // sin nube: el equipo obedece lo último que le dijo
+      const P = await ctx.newPage(); const errs = []; P.on('pageerror', e => errs.push(e.message));
+      const BASE = `http://127.0.0.1:${PUERTO_WEB}/`;
+      await P.goto(BASE + 'index.html'); await P.waitForTimeout(800);
+      const corrieron = () => P.evaluate(() => ({ yo: window.__inoferCanal && window.__inoferCanal.yo, ruta: location.pathname, app: typeof window.inoferCanalSync === 'function', manifest: (document.querySelector('link[rel="manifest"]') || {}).href || '', falla: window.__inoferCanal && window.__inoferCanal.falla, id: typeof inoferEquipoId === 'function' ? inoferEquipoId() : '' }));
+      let e = await corrieron(); ok(e.yo === V && e.ruta === '/index.html' && e.app && /^eq-/.test(e.id), 'la página normal no abrió bien: ' + JSON.stringify(e));
+      await P.evaluate(vo => localStorage.setItem('tablero_inyectoras_canal_v1', JSON.stringify({ objetivo: vo })), VO);
+      await P.goto(BASE + 'index.html?v=x'); await P.waitForURL(/versiones\//, { timeout: 8000 }); await P.waitForTimeout(1500);
+      e = await corrieron();
+      ok(e.yo === VO && e.ruta === '/versiones/' + VO + '.html' && e.app && /\/manifest\.webmanifest$/.test(e.manifest) && !/versiones\/manifest/.test(e.manifest), 'no saltó a la versión fijada o quedaron mal las direcciones: ' + JSON.stringify(e));
+      ok(await P.evaluate(() => !!document.getElementById('nbBar') || !!document.querySelector('header')), 'la versión vieja no dibujó la app');
+      // volver a la última (objetivo vacío) → sale de versiones/ a index.html
+      await P.evaluate(() => localStorage.setItem('tablero_inyectoras_canal_v1', JSON.stringify({ objetivo: '' })));
+      await P.reload(); await P.waitForURL(/index\.html/, { timeout: 8000 }); await P.waitForTimeout(800);
+      e = await corrieron(); ok(e.yo === V && e.ruta === '/index.html', 'no volvió a la última: ' + JSON.stringify(e));
+      // una versión que no está guardada: NO queda en blanco, sigue con la actual y lo anota
+      await P.evaluate(() => localStorage.setItem('tablero_inyectoras_canal_v1', JSON.stringify({ objetivo: '2026.03.03.03' })));
+      await P.reload(); await P.waitForTimeout(1500);
+      e = await corrieron(); ok(e.yo === V && e.ruta === '/index.html' && e.app && /2026\.03\.03\.03/.test(e.falla || ''), 'con una versión que no existe quedó mal: ' + JSON.stringify(e));
+      ok(!errs.length, 'errores en la página: ' + errs.slice(0, 3).join(' | '));
+      await ctx.close();
+      // 9) la ventana del admin abre y muestra el equipo y las versiones guardadas
+      const vista = await A.evaluate(async () => {
+        await inoferVersiones.abrir(); const w = ms => new Promise(r => setTimeout(r, ms));
+        for (let i = 0; i < 40 && !document.querySelector('#inoferVersiones .vc-ver'); i++) await w(100);
+        const t = document.getElementById('inoferVersiones'); const txt = t ? t.innerText : '';
+        const opciones = [...document.querySelectorAll('#inoferVersiones .vc-ver option')].map(o => o.value);
+        const prueba = document.querySelectorAll('#inoferVersiones .vc-prueba').length;
+        t && t.remove(); return { txt: txt.slice(0, 400), opciones, prueba };
+      });
+      ok(/Versiones de la app/.test(vista.txt) && vista.opciones.includes('2026.01.01.01') && vista.prueba >= 1, 'ventana de versiones: ' + JSON.stringify(vista));
     });
     await prueba('Sin errores en la consola', async () => { ok(!A._errs.length && !(B && B._errs.length), 'errores: ' + A._errs.concat(B ? B._errs : []).slice(0, 3).join(' | ')); });
   } finally {

@@ -21,28 +21,28 @@
       // ---------- causas (se pueden agregar)
       const CAUSAS_BASE = ['Bajo peso', 'Rechupe', 'Golpes', 'Marcas', 'Arrastre', 'Rotas', 'Malas'];
       const KEY = 'tablero_inyectoras_calidad_v1';
-      let CAL = { causas: [] }; try { CAL = JSON.parse(localStorage.getItem(KEY) || 'null') || CAL; } catch (e) { }
+      let CAL = { causas: [] }; try { CAL = JSON.parse(localStorage.getItem(KEY) || 'null') || CAL; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P44 cargadas'); }
       const causas = () => { const out = CAUSAS_BASE.slice(); (CAL.causas || []).forEach(c => { if (c && !out.some(x => norm(x) === norm(c))) out.push(c); }); return out; };
       function agregarCausa(c) {
         c = String(c || '').trim().replace(/\s+/g, ' ').slice(0, 40); if (!c) return '';
         c = c.charAt(0).toUpperCase() + c.slice(1);
         if (causas().some(x => norm(x) === norm(c))) return causas().find(x => norm(x) === norm(c));
         CAL = { causas: (CAL.causas || []).concat([c]), at: new Date().toISOString(), por: quien() };
-        try { localStorage.setItem(KEY, JSON.stringify(CAL)); } catch (e) { }
-        try { pushCloudModuleState('calidad', CAL); } catch (e) { }
+        try { localStorage.setItem(KEY, JSON.stringify(CAL)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P44 agregarCausa'); }
+        try { pushCloudModuleState('calidad', CAL); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P44 agregarCausa#2'); }
         return c;
       }
       if (typeof window.applyCloudModules === 'function') {
         const _am = window.applyCloudModules;
         window.applyCloudModules = function (mods) {
           const r = _am.apply(this, arguments);
-          try { if (mods && mods.calidad && typeof mods.calidad === 'object' && JSON.stringify(mods.calidad) !== JSON.stringify(CAL)) { CAL = mods.calidad; try { localStorage.setItem(KEY, JSON.stringify(CAL)); } catch (e) { } } } catch (e) { }
+          try { if (mods && mods.calidad && typeof mods.calidad === 'object' && JSON.stringify(mods.calidad) !== JSON.stringify(CAL)) { CAL = mods.calidad; try { localStorage.setItem(KEY, JSON.stringify(CAL)); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P44 agregarCausa#3'); } } } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P44 agregarCausa#4'); }
           return r;
         };
       }
 
       // ---------- guardar
-      function guardar() { try { saveProductionOrders(); } catch (e) { } try { renderProductionOrdersView(); } catch (e) { } try { window.inoferPintarHoy && inoferPintarHoy(); } catch (e) { } }
+      function guardar() { try { saveProductionOrders(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P44 guardar'); } try { renderProductionOrdersView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P44 guardar#2'); } try { window.inoferPintarHoy && inoferPintarHoy(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P44 guardar#3'); } }
       function cargarRechazo(ordId, d) {
         const o = ordenes().find(x => x.id === ordId); if (!o) return { error: 'No encontré la orden' };
         const cant = Math.round(Number(d.cant) || 0);
@@ -124,7 +124,7 @@
             <div class="max-h-[60vh] space-y-1.5 overflow-auto">${L.map(x => { const t = Number(x.qtyTarget) || 0, rr = inoferRechazoTotal(x); return `<button type="button" data-rc-ord="${esc(x.id)}" class="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-left hover:border-rose-400/60">
               <span><b class="text-amber-300">${esc(x.part || '')}</b> <span class="text-xs text-slate-400">· OP ${esc(x.ordNumber || '')} · ${esc(maqDe(x))}</span>${rr ? `<span class="block text-[11px] text-rose-300">${n0(rr)} ya rechazadas en control</span>` : ''}</span>
               <span class="shrink-0 text-right text-xs"><span class="block font-bold ${x.status === 'Completada' ? 'text-emerald-300' : 'text-cyan-300'}">${esc(x.status || '')}</span><span class="text-slate-400">${n0(inoferOkReal(x))} de ${n0(t)}</span></span></button>`; }).join('') || '<div class="p-4 text-center text-xs text-slate-500">No hay órdenes con turnos cargados.</div>'}</div>`;
-          const b = $('rcBuscar'); b.addEventListener('input', () => { st.q = b.value; const pos = b.selectionStart; pintar(); const b2 = $('rcBuscar'); b2.focus(); try { b2.setSelectionRange(pos, pos); } catch (e) { } });
+          const b = $('rcBuscar'); b.addEventListener('input', () => { st.q = b.value; const pos = b.selectionStart; pintar(); const b2 = $('rcBuscar'); b2.focus(); try { b2.setSelectionRange(pos, pos); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P44 pintar'); } });
           return;
         }
         const t = Number(o.qtyTarget) || 0, carg = cargadas(o), rech = inoferRechazoTotal(o), real = inoferOkReal(o);
