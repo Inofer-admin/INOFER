@@ -526,6 +526,8 @@
         selectedOrderId = o.id;
         saveProductionOrders();
         try { renderProductionOrdersView(); } catch (e) { }
+        // (16/12/2026) la OP nueva se pone sola en el Gantt de su máquina (parte 53)
+        try { if (window.inoferOpAlGantt) setTimeout(() => { try { inoferOpAlGantt(o); } catch (e) { } }, 0); } catch (e) { }
         return o;
       }
 

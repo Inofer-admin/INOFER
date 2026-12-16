@@ -1,0 +1,196 @@
+  <script>
+    // ===== OP nueva → se pone sola en el Gantt (16/12/2026, pedido del usuario) =====
+    // "A veces se crea una OP y no se pone en el Gantt: debería ponerse automáticamente cuando se crea la OP."
+    // - Al crear una OP (+ Nueva orden, Carga rápida) se reparte en SU máquina, desde hoy, en los días libres
+    //   (mismo cálculo que "⚖️ repartir total", parte 49: capacidad del esquema de turnos, fuera de servicio, portamolde,
+    //   set-up si la pieza no estaba esa semana, hasta 5 semanas). Lo que ya se produjo va en el día en que se cargó.
+    // - NO se pone si: la OP ya vino del Gantt (o.gantt), esa pieza ya está programada en esa máquina desde esta semana
+    //   (la vincula la revisión "📅 Del Gantt"), es pieza -R, la máquina no admite su pistón, o la OP es anterior a esto.
+    // - Solo lo hace un equipo cuyo usuario puede editar el Gantt (gantt_manual). Si quien creó la OP no puede, la pone
+    //   el primer equipo con permiso que tenga la app abierta (revisa cada 20 s las OP de más de 90 s).
+    // - Queda marcado en la orden: o.ganttAuto = {at, por, resultado: 'puesta'|'parcial'|'yaEstaba'|'sinLugar'|'piston'|'piezaR', ...}
+    //   y, si entró completa, o.gantt = {key, desde} (así "📅 Del Gantt" no propone ajustar ni crear otra).
+    //   Si no entró completa, NO se vincula (la revisión la propondría ajustar a lo que entró) y queda aviso en la 🔔.
+    (function () {
+      const DESDE = Date.parse('2026-12-16T12:00:00Z'); // OP creadas antes de esta versión no se tocan
+      const pad = n => String(n).padStart(2, '0');
+      const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+      const hoy = () => iso(new Date());
+      const masDias = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+      const lunesDe = s => { const d = new Date(String(s).slice(0, 10) + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
+      const K = p => String(p || '').trim().toUpperCase().replace(/\s+/g, '').replace(/\/1$/, '');
+      const norm = window.inoferNormTxt || (s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim());
+      const n0 = v => Math.round(Number(v) || 0).toLocaleString('es-AR');
+      const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+      const toast = t => { try { showToast(t); } catch (e) { } };
+      const semanas = () => (typeof ganttWeeksData !== 'undefined' && ganttWeeksData) ? ganttWeeksData : {};
+      const ordenes = () => (typeof productionOrders !== 'undefined' && Array.isArray(productionOrders) ? productionOrders : []);
+      const maqDe = o => (window.inoferCargaRapida && inoferCargaRapida.maqDeOrden) ? inoferCargaRapida.maqDeOrden(o) : '';
+      const esDemo = o => !!(window.inoferEsDemo && inoferEsDemo({ fromOrder: true, ordId: o.id }));
+      const sesion = () => (typeof inoferSession !== 'undefined' ? inoferSession : null);
+      const puede = () => { try { if (!sesion()) return false; return typeof inoferPuede === 'function' ? inoferPuede('gantt_manual') : (typeof inoferCan !== 'function' || inoferCan('gantt', 'edit')); } catch (e) { return false; } };
+      const quien = () => (typeof inoferUsuarioEtiqueta === 'function' ? inoferUsuarioEtiqueta() : '');
+      const abierta = o => o.status !== 'Completada' && o.status !== 'Detenida por rotura' && !(window.inoferCargaRapida && inoferCargaRapida.abierta && !inoferCargaRapida.abierta(o));
+      const creadaAt = o => { const m = /^ord-(\d{13})/.exec(String(o && o.id || '')); return m ? Number(m[1]) : 0; };
+      const catDe = p => { try { return window.inoferCatBuscar ? inoferCatBuscar(p) : null; } catch (e) { return null; } };
+      const codigoSemana = (lun, crear) => (window.inoferSemanaDeLunes ? inoferSemanaDeLunes(lun, !!crear) : null);
+      const auxVacio = () => ({ CMA: [0, 0, 0, 0, 0, 0, 0], CMO: [0, 0, 0, 0, 0, 0, 0], ALIS: [0, 0, 0, 0, 0, 0, 0], DESG: [0, 0, 0, 0, 0, 0, 0], LING: [0, 0, 0, 0, 0, 0, 0], LIMP: [0, 0, 0, 0, 0, 0, 0], CPIS: [0, 0, 0, 0, 0, 0, 0] });
+      const colDe = (lun, f) => { const d = new Date(f + 'T12:00:00').getDay(); return d; }; // col 0 = domingo … 6 = sábado
+      const lunesDeSemanaW = W => (window.inoferSemanaInfo && W && W.code && (inoferSemanaInfo(W.code) || {}).lunes) || lunesDe(W.startDate || hoy());
+
+      function asegurarMaq(W, m) { W.machines = W.machines || {}; if (!W.machines[m]) W.machines[m] = { aux: auxVacio(), items: [] }; const md = W.machines[m]; md.items = md.items || []; md.aux = md.aux || auxVacio(); return md; }
+
+      // ¿esa pieza ya está programada en esa máquina desde el lunes de esta semana?
+      function yaProgramada(part, m) {
+        const lun = lunesDe(hoy());
+        return Object.values(semanas()).some(W => {
+          if (!W || !W.startDate) return false;
+          const md = (W.machines || {})[m]; if (!md) return false;
+          return (md.items || []).some(it => it && !it.isSharedCompanion && K(it.part) === K(part) && (it.dailyQty || []).some((q, d) => Number(q) > 0 && (window.inoferFechaDia ? inoferFechaDia(W, d) : '') >= lun));
+        });
+      }
+
+      // ítem igual al que arma la ventana "+ Programar Pieza / OP" del núcleo (y su compañera de molde)
+      function itemsBase(o, part, m) {
+        const c = catDe(part) || {};
+        const mat = String(c.material || o.material || '').toLowerCase().includes('zam') ? 'zamac' : (String(c.material || o.material || '').toLowerCase() || ((GANTT_MACHINES_CONFIG.find(x => x.id === m) || {}).defaultMaterial) || 'alsi');
+        const std = Number(o.unitsPerHour) || Number(c.unitsPerHour) || 60;
+        const w = Number(c.weightWithSprueKg) || Number(o.weightWithSprueKg) || 0;
+        const desc = c.desc || c.description || ('Pieza ' + part);
+        const socio = c.sharedMoldWith ? String(c.sharedMoldWith).trim() : '';
+        const sello = Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        const base = { id: 'gi-op-' + sello, part: c.part || part, desc: socio ? `${desc} [🔗 Simultánea c/${socio}]` : desc, totalQty: 0, mat, stdRate: std, weightKg: w, recuperoKg: w * 0.3,
+          dailyQty: [0, 0, 0, 0, 0, 0, 0], orderId: o.id, sharedWithPart: socio, isSharedCompanion: false, sinc: 1, origen: 'op' };
+        let comp = null;
+        if (socio) {
+          const s = catDe(socio) || {};
+          comp = { id: 'gi-op-sis-' + sello, part: s.part || socio, desc: `${s.desc || ('Pieza ' + socio)} [🔗 Sale al mismo tiempo c/${base.part}]`, totalQty: 0,
+            mat: String(s.material || mat).toLowerCase(), stdRate: std, weightKg: Number(s.weightWithSprueKg) || w, recuperoKg: Number(s.recuperoKg) || w * 0.3,
+            dailyQty: [0, 0, 0, 0, 0, 0, 0], orderId: o.id, sharedWithPart: base.part, isSharedCompanion: true, sinc: 1, origen: 'op' };
+        }
+        return { base, comp, std };
+      }
+      function sumarEn(W, m, b, dq) {
+        const md = asegurarMaq(W, m);
+        let it = md.items.find(x => x && x.orderId === b.base.orderId && !x.isSharedCompanion && K(x.part) === K(b.base.part));
+        if (!it) { it = JSON.parse(JSON.stringify(b.base)); it.id += '-' + W.code; md.items.push(it); }
+        it.dailyQty = (it.dailyQty || [0, 0, 0, 0, 0, 0, 0]).map((v, d) => (Number(v) || 0) + (dq[d] || 0));
+        it.totalQty = it.dailyQty.reduce((a, q) => a + (Number(q) || 0), 0);
+        if (b.comp) {
+          let c = md.items.find(x => x && x.orderId === b.base.orderId && x.isSharedCompanion);
+          if (!c) { c = JSON.parse(JSON.stringify(b.comp)); c.id += '-' + W.code; md.items.push(c); }
+          c.dailyQty = (c.dailyQty || [0, 0, 0, 0, 0, 0, 0]).map((v, d) => (Number(v) || 0) + (dq[d] || 0));
+          c.totalQty = c.dailyQty.reduce((a, q) => a + (Number(q) || 0), 0);
+        }
+      }
+
+      function marcar(o, r) {
+        o.ganttAuto = Object.assign({ at: new Date().toISOString(), por: quien() }, r);
+        o.modificadoAt = new Date().toISOString();
+      }
+
+      // Pone la OP en el Gantt. Devuelve {resultado, texto}. opc.aviso = mostrar el cartel.
+      function ponerOp(o, opc) {
+        opc = opc || {};
+        if (!o || esDemo(o) || o.gantt || o.ganttAuto || !abierta(o)) return null;
+        if (!puede()) return null;
+        const m = maqDe(o), part = String(o.part || '').trim();
+        if (!m || !part) return null;
+        if (typeof inoferEsPiezaR === 'function' && inoferEsPiezaR(part)) { marcar(o, { resultado: 'piezaR' }); guardarOrdenes(); return { resultado: 'piezaR' }; }
+        if (typeof inoferMaquinaAdmitePiston === 'function' && typeof inoferPistonDe === 'function') {
+          const mm = inoferPistonDe(part);
+          if (mm && !inoferMaquinaAdmitePiston(m, mm)) { marcar(o, { resultado: 'piston', maq: m, mm }); guardarOrdenes(); if (opc.aviso) toast(`⚠️ OP ${o.ordNumber}: la ${m} no tiene pistón de ${mm} mm, no se puso en el Gantt`); return { resultado: 'piston' }; }
+        }
+        if (yaProgramada(part, m)) { marcar(o, { resultado: 'yaEstaba', maq: m }); guardarOrdenes(); return { resultado: 'yaEstaba' }; }
+        const R = window.inoferRepartirTotal; if (!R || typeof R.planear !== 'function') return null;
+
+        const objetivo = Math.max(0, Math.round(Number(o.qtyTarget) || 0)); if (!objetivo) return null;
+        const h0 = hoy(), lun0 = lunesDe(h0);
+        const code0 = codigoSemana(lun0, true); if (!code0 || !semanas()[code0]) return null;
+        const b = itemsBase(o, part, m);
+        // copia por si algo falla a mitad de camino
+        const copia = JSON.stringify(semanas());
+        try {
+          // 1) lo que ya se produjo en esta OP (desde el lunes) va en el día en que se cargó
+          let hecho = 0;
+          const porDia = {};
+          (o.logs || []).forEach(l => { if (l && l.date && l.date >= lun0) { const q = typeof inoferOkLog === 'function' ? inoferOkLog(o, l) : (Number(l.okPcs) || 0); if (q > 0) porDia[l.date] = (porDia[l.date] || 0) + q; } });
+          Object.keys(porDia).sort().forEach(f => {
+            const q = Math.min(porDia[f], objetivo - hecho); if (q <= 0) return;
+            const code = codigoSemana(lunesDe(f), true); const W = code && semanas()[code]; if (!W) return;
+            const dq = [0, 0, 0, 0, 0, 0, 0]; dq[colDe(lunesDe(f), f)] = q; sumarEn(W, m, b, dq); hecho += q;
+          });
+          // 2) lo que falta, desde hoy en los días libres (con set-up si la pieza no estaba esa semana en la máquina)
+          const resta = objetivo - hecho;
+          let plan = { semanas: [], sobra: 0, setupEn: null };
+          if (resta > 0) {
+            const md0 = (semanas()[code0].machines || {})[m];
+            const estaba = !!(md0 && (md0.items || []).some(it => it && !it.isSharedCompanion && it.orderId !== o.id && K(it.part) === K(part) && (it.dailyQty || []).some(q => Number(q) > 0)));
+            plan = R.planear({ code: code0, m, part: b.base.part, qty: resta, std: b.std, setup: !estaba && !hecho });
+            plan.semanas.forEach(x => {
+              const code = x.s === 0 ? code0 : (x.code || codigoSemana(x.lunes, true));
+              const W = code && semanas()[code]; if (!W) return; x.code = code;
+              if (x.dq.some(Boolean)) sumarEn(W, m, b, x.dq);
+            });
+            if (plan.setupEn && typeof inoferAgregarSetup === 'function') {
+              const code = plan.setupEn.s === 0 ? code0 : (plan.setupEn.code || codigoSemana(plan.setupEn.lunes, true));
+              const W = code && semanas()[code]; if (W) { asegurarMaq(W, m); inoferAgregarSetup(W, m, plan.setupEn.d); }
+            }
+          }
+          const puesto = hecho + plan.semanas.reduce((s, x) => s + x.dq.reduce((a, q) => a + q, 0), 0);
+          if (!puesto) {
+            Object.keys(semanas()).forEach(k => delete semanas()[k]); Object.assign(semanas(), JSON.parse(copia));
+            marcar(o, { resultado: 'sinLugar', maq: m, falta: objetivo });
+            guardarOrdenes();
+            if (opc.aviso) toast(`⚠️ OP ${o.ordNumber} (${part}): no hay lugar en la ${m} en las próximas 5 semanas. Programala a mano en el Gantt.`);
+            return { resultado: 'sinLugar' };
+          }
+          const completa = puesto >= objetivo;
+          const semTxt = plan.semanas.filter(x => x.dq.some(Boolean)).map(x => (x.s ? ((window.inoferEtiquetaSemana && x.code ? inoferEtiquetaSemana(x.code).split(' · ')[0] : x.lunes) + ': ') : '') + x.dq.map((q, d) => q ? `${DIAS[d]} ${n0(q)}` : '').filter(Boolean).join(' · ')).join(' | ');
+          const texto = `📅 OP ${o.ordNumber} · ${part} puesta en el Gantt de la ${m}` + (semTxt ? `: ${semTxt}` : '') + (hecho ? ` (+ ${n0(hecho)} ya hechas)` : '') + (plan.setupEn ? ' + set-up' : '') + (completa ? '' : ` · ⚠️ ${n0(objetivo - puesto)} u no entraron en 5 semanas`);
+          if (completa) o.gantt = { key: norm(part) + '|' + m, desde: lun0 };
+          marcar(o, { resultado: completa ? 'puesta' : 'parcial', maq: m, puesto, falta: objetivo - puesto, texto });
+          saveGanttWeeks();
+          guardarOrdenes();
+          try { const v = document.getElementById('viewGantt'); if (v && !v.classList.contains('hidden')) renderGanttView(); } catch (e) { }
+          if (opc.aviso) setTimeout(() => toast(texto), 300);
+          return { resultado: completa ? 'puesta' : 'parcial', texto };
+        } catch (e) {
+          try { Object.keys(semanas()).forEach(k => delete semanas()[k]); Object.assign(semanas(), JSON.parse(copia)); } catch (e2) { }
+          if (window.inoferError) inoferError(e, 'OP nueva al Gantt');
+          return null;
+        }
+      }
+      function guardarOrdenes() { try { saveProductionOrders(); } catch (e) { } }
+
+      // OP creadas en otros equipos (o por alguien sin permiso de Gantt): las pone el primer equipo que puede
+      function revisar(opc) {
+        if (!puede()) return;
+        if (window.__inoferOpGanttPausa && !(opc && opc.forzar)) return; // la suite de pruebas la pausa para que no mueva el Gantt de otras pruebas
+        const ahora = Date.now();
+        ordenes().forEach(o => {
+          if (!o || o.gantt || o.ganttAuto) return;
+          const t = creadaAt(o); if (!t || t < DESDE || ahora - t < 90000) return;
+          try { ponerOp(o, { aviso: true }); } catch (e) { }
+        });
+      }
+      setInterval(() => { try { revisar(); } catch (e) { } }, 20000);
+
+      // avisos en la 🔔 para quien programa: OP que no entraron (o no entraron completas)
+      // 'parcial': sigue hasta que la OP se vincula (📅 Del Gantt) o se cierra; 'sinLugar'/'piston': hasta que alguien la programa en su máquina
+      const pendientes = () => ordenes().filter(o => o && o.ganttAuto && ['sinLugar', 'parcial', 'piston'].includes(o.ganttAuto.resultado) && !o.gantt && abierta(o) && !esDemo(o)
+        && (o.ganttAuto.resultado === 'parcial' || !yaProgramada(o.part, maqDe(o))));
+      window.inoferAvisosExtra = (window.inoferAvisosExtra || []).concat([() => {
+        if (!puede()) return [];
+        return pendientes().map(o => ({
+          id: 'opgantt-' + o.id, ico: '📅', color: 'amber', abrir: () => { try { switchTab('gantt'); } catch (e) { } },
+          txt: `OP <b>${esc(o.ordNumber)}</b> · ${esc(o.part)} (${esc(o.ganttAuto.maq || maqDe(o))}) ${o.ganttAuto.resultado === 'parcial' ? `entró en parte al Gantt: faltan <b>${n0(o.ganttAuto.falta)}</b> u` : (o.ganttAuto.resultado === 'piston' ? `no se puso en el Gantt: la máquina no tiene pistón de ${esc(o.ganttAuto.mm)} mm` : 'no se puso en el Gantt: no hay lugar en 5 semanas')}`,
+          sub: 'Programala a mano en el Gantt o en otra máquina', acciones: [['opgantt', 'Ir al Gantt']]
+        }));
+      }]);
+
+      window.inoferOpAlGantt = (o, opc) => ponerOp(o, Object.assign({ aviso: true }, opc || {}));
+      window.inoferOpAlGanttApi = { ponerOp, revisar, yaProgramada, pendientes, DESDE };
+    })();
+  </script>

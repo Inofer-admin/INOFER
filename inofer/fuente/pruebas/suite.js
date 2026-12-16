@@ -31,6 +31,8 @@ const ok = (c, m) => { if (!c) throw new Error(m); };
 let SIN_NUBE = false;
 async function equipo(b, vp) {
   const ctx = await b.newContext({ serviceWorkers: 'block', viewport: vp || { width: 1366, height: 900 } });
+  // (16/12/2026) la revisión de fondo "OP nueva → Gantt" (parte 53) queda en pausa: movería el Gantt en medio de otras pruebas
+  await ctx.addInitScript(() => { window.__inoferOpGanttPausa = true; });
   const p = await ctx.newPage();
   p._errs = []; p.on('pageerror', e => p._errs.push(e.message)); p.on('dialog', d => d.accept(p._respuesta || ''));
   await p.route(/fonts\.g|xlsx\.full/, r => r.fulfill({ body: '', contentType: 'text/css' }));
@@ -2209,6 +2211,53 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(r.valor === '100' && r.prog === '0,100,100,100,0,0,0' && r.total === 300, 'cambió lo programado: ' + JSON.stringify(r));
       ok(r.mie2 === 'real 90' && r.jue2 === '+120 sin plan', 'no se actualizó al corregir/cargar turnos: ' + JSON.stringify(r));
       ok(r.lun3 === 'real 100', 'al redibujar la máquina se perdió la marca: ' + r.lun3);
+    });
+    await prueba('OP nueva: se pone sola en el Gantt de su máquina; no duplica, no toca OP viejas, avisa si no entra (16/12/2026)', async () => {
+      const r = await A.evaluate(async () => {
+        const w = ms => new Promise(res => setTimeout(res, ms));
+        const guardG = JSON.parse(JSON.stringify(ganttWeeksData)), activa = activeGanttWeekCode, idsAntes = new Set(productionOrders.map(o => o.id));
+        const api = window.inoferOpAlGanttApi;
+        // una máquina que admita el pistón de la pieza
+        const maqOk = p => ['200V', '200N', '180', 'H50', 'Z30'].find(m => { const mm = inoferPistonDe(p); return !mm || inoferMaquinaAdmitePiston(m, mm); });
+        const piezas = partsCatalog.filter(c => c.part && !inoferEsPiezaR(c.part)).slice(0, 12);
+        // piezas que no estén ya programadas en esa máquina
+        const libres = piezas.map(c => ({ p: c.part, m: maqOk(c.part) })).filter(x => x.m && !api.yaProgramada(x.p, x.m));
+        const [A1, A2] = libres;
+        let n = 99800;
+        const op = (x, qty, id) => { const o = { id: id || ('ord-' + Date.now() + '-' + (n++)), ordNumber: String(n), date: '2026-12-16', part: x.p, machine: x.m, qtyTarget: qty, unitsPerHour: 100, status: 'En Proceso', logs: [] }; productionOrders.push(o); return o; };
+        const sumaGantt = o => Object.values(ganttWeeksData).reduce((s, W) => s + Object.values(W.machines || {}).reduce((a, md) => a + (md.items || []).filter(it => it.orderId === o.id && !it.isSharedCompanion).reduce((b, it) => b + (it.dailyQty || []).reduce((c, q) => c + (Number(q) || 0), 0), 0), 0), 0);
+        const out = {};
+        // 1) OP nueva → se reparte entera y queda vinculada
+        const o1 = op(A1, 500);
+        out.r1 = (api.ponerOp(o1, {}) || {}).resultado; out.suma1 = sumaGantt(o1); out.gantt1 = !!o1.gantt; out.auto1 = o1.ganttAuto && o1.ganttAuto.resultado;
+        out.propuestas1 = inoferPropuestasGantt().filter(p => p.o === o1 || (p.x && p.x.part === A1.p && p.x.maq === A1.m)).map(p => p.tipo);
+        // 2) otra OP de la misma pieza y máquina → no se duplica
+        const o2 = op(A1, 300);
+        out.r2 = (api.ponerOp(o2, {}) || {}).resultado; out.suma2 = sumaGantt(o2);
+        // 3) OP anterior a esta versión → la revisión automática no la toca
+        const o3 = op(A2, 200, 'ord-1700000000000-1');
+        api.revisar({ forzar: true }); out.auto3 = !!o3.ganttAuto; out.suma3 = sumaGantt(o3);
+        // 5) la ventana "+ Nueva orden" (parte 48) la pone sola
+        const A3 = libres[2];
+        let o5 = null;
+        if (A3) { o5 = inoferCrearOrden({ part: A3.p, maq: A3.m, qty: 250, numero: '99899' }); await w(300); out.suma5 = sumaGantt(o5); out.r5 = o5.ganttAuto && o5.ganttAuto.resultado; }
+        // 4) no entra todo → entra en parte, NO se vincula y queda aviso en la 🔔
+        const o4 = op(A2, 5000000);
+        out.r4 = (api.ponerOp(o4, {}) || {}).resultado; out.gantt4 = !!o4.gantt; out.aviso4 = api.pendientes().includes(o4); out.falta4 = o4.ganttAuto && o4.ganttAuto.falta > 0;
+        // limpieza
+        for (let i = productionOrders.length - 1; i >= 0; i--) if (!idsAntes.has(productionOrders[i].id)) productionOrders.splice(i, 1);
+        Object.keys(ganttWeeksData).forEach(k => delete ganttWeeksData[k]); Object.assign(ganttWeeksData, guardG); activeGanttWeekCode = activa;
+        saveProductionOrders(); saveGanttWeeks(); try { renderGanttView(); } catch (e) { }
+        out.hayPiezas = libres.length;
+        return out;
+      });
+      ok(r.hayPiezas >= 2, 'no hay piezas libres para probar: ' + JSON.stringify(r));
+      ok(r.r1 === 'puesta' && r.suma1 === 500 && r.gantt1 && r.auto1 === 'puesta', 'la OP nueva no quedó entera en el Gantt: ' + JSON.stringify(r));
+      ok(!r.propuestas1.length, '"Del Gantt" propone cambios para la OP recién puesta: ' + JSON.stringify(r.propuestas1));
+      ok(r.r2 === 'yaEstaba' && r.suma2 === 0, 'duplicó la pieza en el Gantt: ' + JSON.stringify(r));
+      ok(!r.auto3 && r.suma3 === 0, 'tocó una OP vieja: ' + JSON.stringify(r));
+      ok(r.r4 === 'parcial' && !r.gantt4 && r.aviso4 && r.falta4, 'OP que no entra: ' + JSON.stringify(r));
+      ok(r.suma5 === undefined || (r.suma5 === 250 && r.r5 === 'puesta'), '+ Nueva orden no la puso en el Gantt: ' + JSON.stringify(r));
     });
     await prueba('Sin errores en la consola', async () => { ok(!A._errs.length && !(B && B._errs.length), 'errores: ' + A._errs.concat(B ? B._errs : []).slice(0, 3).join(' | ')); });
   } finally {
