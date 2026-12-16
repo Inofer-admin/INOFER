@@ -89,8 +89,8 @@
       }
       window.inoferVersionActual = actual;
       setTimeout(revisar, 4000);
-      setInterval(revisar, 3 * 60 * 1000);
-      setInterval(intentar, 30000);
+      inoferCada(3 * 60 * 1000, revisar, 'P17 #1');
+      inoferCada(30000, intentar, 'P17 #2');
       document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') revisar(); });
     })();
   </script>

@@ -246,7 +246,7 @@
         const r0 = window.renderGanttView; const f = function () { const r = r0.apply(this, arguments); setTimeout(despuesDeDibujar, 0); return r; };
         Object.assign(f, r0); f.__armado3 = true; window.renderGanttView = f;
       }
-      setInterval(() => { try { envolver(); const vg = $('viewGantt'); if (vg && !vg.classList.contains('hidden')) { colorearUtil(); pines(); } } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 f'); } }, 2000);
+      inoferCada(2000, () => { try { envolver(); const vg = $('viewGantt'); if (vg && !vg.classList.contains('hidden')) { colorearUtil(); pines(); } } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P37 f'); } }, 'P37 #1');
 
       // ---------- clics del asistente ----------
       function clic(e) {

@@ -96,6 +96,7 @@
 
       // ---------- armar el Gantt para llegar a un objetivo de facturación ----------
       function horasTurnos() {
+        if (window.inoferGanttCalc) return inoferGanttCalc.capDia();
         try {
           const c = typeof inoferTurnosConfig === 'function' ? inoferTurnosConfig() : null;
           const e = c && (c.esquemas.find(x => x.id === c.activo) || c.esquemas[0]);
@@ -106,6 +107,7 @@
         } catch (e) { return 24; }
       }
       function horasUsadas(week, m, d) {
+        if (window.inoferGanttCalc) return inoferGanttCalc.horasDiaSemana(week, m, d);
         const md = week.machines[m] || {};
         let h = 0;
         (md.items || []).forEach(it => { if (!it.isSharedCompanion) h += (Number((it.dailyQty || [])[d]) || 0) / (Number(it.stdRate) || 60); });

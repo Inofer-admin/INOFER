@@ -175,7 +175,7 @@
           try { ponerOp(o, { aviso: true }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P53 revisar'); }
         });
       }
-      setInterval(() => { try { revisar(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P53 revisar#2'); } }, 20000);
+      inoferCada(20000, () => { try { revisar(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P53 revisar#2'); } }, 'P53 #1');
 
       // avisos en la 🔔 para quien programa: OP que no entraron (o no entraron completas)
       // 'parcial': sigue hasta que la OP se vincula (📅 Del Gantt) o se cierra; 'sinLugar'/'piston': hasta que alguien la programa en su máquina

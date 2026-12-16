@@ -126,7 +126,7 @@
         if (n) { try { saveGanttWeeks(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 isoMas#3'); } try { renderGanttView(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 isoMas#4'); } }
         return n;
       };
-      setInterval(() => { try { if (typeof inoferSession !== 'undefined' && inoferSession && !document.hidden) inoferMigrarDesg(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 isoMas#5'); } }, 10000);
+      inoferCada(10000, () => { try { if (typeof inoferSession !== 'undefined' && inoferSession && !document.hidden) inoferMigrarDesg(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P10 isoMas#5'); } }, 'P10 #1');
       // Agrega el set-up (cambio de molde + puesta a punto) de una pieza nueva en una máquina/día
       window.inoferAgregarSetup = (week, m, d) => {
         const s = setupDe(m);

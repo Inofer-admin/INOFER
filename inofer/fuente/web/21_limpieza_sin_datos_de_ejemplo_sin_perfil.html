@@ -69,7 +69,7 @@
       }
       function iniciar() {
         pintar();
-        setInterval(pintar, 700);
+        inoferCada(700, pintar, 'P21 #1', { soloVisible: true });
         if (typeof window.switchOrderSubTab === 'function' && !window.switchOrderSubTab.__ord) {
           const so = window.switchOrderSubTab;
           const f = function () { const r = so.apply(this, arguments); setTimeout(pintar, 0); return r; };

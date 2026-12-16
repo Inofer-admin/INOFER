@@ -96,7 +96,7 @@
         Object.keys(pend).forEach(k => { if (pend[k].estado === 'error') { try { pushCloudModuleState(k, pend[k].data); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 reintentar'); } } });
         try { if (window.inoferPartesPendientes && inoferPartesPendientes()) fetchCloudRecords(true); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P19 reintentar#2'); }
       }
-      setInterval(reintentar, 20000);
+      inoferCada(20000, reintentar, 'P19 #1');
       window.addEventListener('online', () => { setTimeout(reintentar, 800); ui(); toast('🌐 Volvió internet: subiendo lo que quedó pendiente…'); });
       window.addEventListener('offline', () => { ui(); toast('📴 Sin internet: podés seguir cargando, se guarda en el equipo'); });
       function ui() {
@@ -114,7 +114,7 @@
       window.inoferAvisosLista = () => avisosCache;
       window.inoferTurnosSinCargarDe = m => { try { return avisosCarga() ? turnosSinCargar().filter(x => x.m === m) : []; } catch (e) { return []; } };
       window.inoferModsPendientes = () => Object.keys(pend);
-      setInterval(ui, 5000);
+      inoferCada(5000, ui, 'P19 #2');
       function instalarFiltroNube() {
         if (typeof window.applyCloudModules !== 'function' || window.applyCloudModules.__planta) return;
         const am = window.applyCloudModules;
@@ -453,7 +453,7 @@
       }
       let tAvisos = null;
       function programarAvisos(ms) { clearTimeout(tAvisos); tAvisos = setTimeout(() => { try { avisosCache = calcularAvisos(); pintarBadge(); } catch (e) { console.error(e); } }, typeof ms === 'number' ? ms : 400); }
-      setInterval(programarAvisos, 60000);
+      inoferCada(60000, programarAvisos, 'P19 #3');
       function abrirAvisos() {
         let p = $('inoferAvisosPanel');
         if (!p) { p = document.createElement('div'); p.id = 'inoferAvisosPanel'; p.className = 'fixed right-2 top-16 z-[65] w-[min(420px,calc(100vw-16px))] max-h-[75vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-3 shadow-2xl'; document.body.appendChild(p); p.addEventListener('click', accionAviso); }
@@ -1455,7 +1455,7 @@ function probarInformePorMail() { Logger.log(inoferServidor_().enviarInformeSema
       }
       document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#almBtn')) abrirAlmacen(); });
       // consulta de espacio para el aviso (solo admin, una vez por hora)
-      setInterval(() => { if (esAdmin() && enNube() && Date.now() - usoNubeAt > 3600000) pedirUsoNube().catch(() => { usoNubeAt = Date.now(); }); }, 60000);
+      inoferCada(60000, () => { if (esAdmin() && enNube() && Date.now() - usoNubeAt > 3600000) pedirUsoNube().catch(() => { usoNubeAt = Date.now(); }); }, 'P19 #4');
       setTimeout(() => { if (esAdmin() && enNube() && !usoNube) pedirUsoNube().catch(() => { usoNubeAt = Date.now(); }); }, 8000);
 
       // ---------------------------------------------------------------------------------

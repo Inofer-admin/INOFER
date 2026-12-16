@@ -158,9 +158,9 @@
       }
       // 2) con el Gantt a la vista, cada 5 s: si un supervisor cargó o corrigió un turno, se pintan solo las máquinas que cambiaron
       function ganttVisible() { const v = $('viewGantt'); return !!(v && !v.classList.contains('hidden') && document.visibilityState !== 'hidden'); }
-      setInterval(() => {
+      inoferCada(5000, () => {
         try { if (!ganttVisible()) return; indice(true); pintarTodo(false); } catch (e) { console.warn('real en el Gantt (revisión)', e); }
-      }, 5000);
+      }, 'P52 #1');
 
       window.inoferRealGantt = { indice, realDe, pintarTodo, pintarTarjeta };
     })();

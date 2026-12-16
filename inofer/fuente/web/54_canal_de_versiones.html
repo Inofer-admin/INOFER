@@ -72,7 +72,7 @@
         if (c.retenida) out.push({ id: 'canal-ret-' + c.retenida.v + '-' + c.retenida.n, ico: '🧪', color: 'rose', abrir: () => abrir(), txt: `La versión nueva <b>${esc(c.retenida.v)}</b> no pasó a todos: trajo ${c.retenida.n} error${c.retenida.n > 1 ? 'es' : ''} nuevo${c.retenida.n > 1 ? 's' : ''}`, sub: 'Solo la tienen los equipos de prueba · avisale a Claude', acciones: [['versiones', 'Ver']] });
         return out;
       }]);
-      setTimeout(revisarAdmin, 25000); setInterval(revisarAdmin, 10 * 60000);
+      setTimeout(revisarAdmin, 25000); inoferCada(10 * 60000, revisarAdmin, 'P54 #1');
 
       // ---------- pantalla del admin ----------
       let lista = [];

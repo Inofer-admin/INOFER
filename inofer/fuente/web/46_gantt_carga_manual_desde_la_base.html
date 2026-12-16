@@ -122,6 +122,6 @@
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 50)); else setTimeout(iniciar, 50);
       window.addEventListener('load', () => setTimeout(iniciar, 300));
       // corrige lo cargado cuando ya está la base (que viene de la nube) y cada tanto por si llegan semanas de otro equipo
-      setInterval(() => { try { iniciar(); if (typeof inoferSession !== 'undefined' && inoferSession && !document.hidden) window.inoferSincGanttBase(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P46 iniciar#2'); } }, 12000);
+      inoferCada(12000, () => { try { iniciar(); if (typeof inoferSession !== 'undefined' && inoferSession && !document.hidden) window.inoferSincGanttBase(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P46 iniciar#2'); } }, 'P46 #1');
     })();
   </script>

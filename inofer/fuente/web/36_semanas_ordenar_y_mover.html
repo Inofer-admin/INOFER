@@ -186,6 +186,6 @@
         if (b.dataset.t !== txt) { b.dataset.t = txt; b.innerHTML = `<span>${txt}</span><button type="button" id="inoferSemAvisoBtn" class="rounded-lg bg-amber-400 px-3 py-1.5 font-black text-amber-950">🔢 Ordenar las semanas</button>`; }
       }
       document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#inoferSemAvisoBtn')) abrirOrdenar(); });
-      setInterval(() => { try { pintarAviso(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P36 pintarAviso'); } }, 3000);
+      inoferCada(3000, () => { try { pintarAviso(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P36 pintarAviso'); } }, 'P36 #1', { soloVisible: true });
     })();
   </script>

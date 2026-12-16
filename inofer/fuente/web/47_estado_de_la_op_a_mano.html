@@ -250,7 +250,7 @@
         decorarLista();
       }
       function iniciar() { try { envolver(); observar(); decorarDetalle(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P47 iniciar'); } }
-      setInterval(iniciar, 3000);
+      inoferCada(3000, iniciar, 'P47 #1');
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 500)); else setTimeout(iniciar, 500);
     })();
   </script>

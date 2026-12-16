@@ -1,0 +1,67 @@
+  <script>
+    // ===== Cálculos del Gantt en un solo lugar (16/12/2026) =====
+    // Antes cada parte tenía su propia copia de "horas usadas por día" y "capacidad por día", y no daban lo mismo:
+    // - la 38 (tope de 24 h) contaba 0 horas para una pieza sin u/h; la 49, la 07 y la 09 la contaban a 60 u/h;
+    // - sin esquema de turnos la 49 y la 26 suponían 16 h, la 07 y la 09 24 h; la 26 no ponía el tope de 24 h.
+    // Así una pantalla podía decir que había lugar y otra que el día estaba lleno. Ahora todas usan estas funciones.
+    // Son cálculos puros (no tocan la pantalla ni guardan): la suite los prueba con números conocidos.
+    (function () {
+      const num = v => Number(v) || 0;
+      const U_H_POR_DEFECTO = 60;     // pieza sin u/h en el Gantt ni en la base
+      const CAP_POR_DEFECTO = 24;     // sin esquema de turnos
+      function catDe(part) { try { return window.inoferCatBuscar ? inoferCatBuscar(String(part || '').trim()) : null; } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P56 catDe'); return null; } }
+      /** u/h de un ítem del Gantt: el suyo, si no el de la base, si no 60. */
+      function tasa(it) {
+        if (!it) return U_H_POR_DEFECTO;
+        if (num(it.stdRate) > 0) return num(it.stdRate);
+        const c = catDe(it.part);
+        if (c && num(c.unitsPerHour) > 0) return num(c.unitsPerHour);
+        if (c && num(c.stdRate) > 0) return num(c.stdRate);
+        return U_H_POR_DEFECTO;
+      }
+      /** Horas cargadas en un día (0 = domingo … 6 = sábado) de una máquina de la semana: piezas (sin compañeras de molde) + filas auxiliares (horas). */
+      function horasDia(md, d) {
+        let h = 0; if (!md) return 0;
+        (md.items || []).forEach(it => { if (!it || it.isSharedCompanion) return; const q = num((it.dailyQty || [])[d]); if (q) h += q / tasa(it); });
+        Object.keys(md.aux || {}).forEach(k => { h += num(((md.aux || {})[k] || [])[d]); });
+        return h;
+      }
+      function horasDiaSemana(week, m, d) { return horasDia(week && week.machines ? week.machines[m] : null, d); }
+      /** Horas de un turno "06:00"–"14:00" (cruza la medianoche; 00:00–00:00 = 24 h). */
+      function horasTurno(t) { const aMin = h => { const p = String(h || '').split(':').map(Number); return (p[0] || 0) * 60 + (p[1] || 0); }; return ((((aMin(t.fin) - aMin(t.ini)) + 1440) % 1440) || 1440) / 60; }
+      /** Capacidad de un día de máquina: horas del esquema de turnos activo, como mucho 24. */
+      function capDia() {
+        try {
+          const c = typeof inoferTurnosConfig === 'function' ? inoferTurnosConfig() : null;
+          const e = c && c.esquemas && (c.esquemas.find(x => x.id === c.activo) || c.esquemas[0]);
+          if (e && e.turnos && e.turnos.length) { const t = e.turnos.reduce((s, x) => s + horasTurno(x), 0); if (t > 0) return Math.min(24, t); }
+        } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P56 capDia'); }
+        return CAP_POR_DEFECTO;
+      }
+      /** Horas libres de un día de máquina (nunca negativas). */
+      function libreDia(week, m, d) { return Math.max(0, capDia() - horasDiaSemana(week, m, d)); }
+      const kPieza = p => String(p || '').toUpperCase().replace(/\s+/g, '').replace(/\/1$/, '');
+      const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const sumarDias = (s, n) => { const p = String(s).slice(0, 10).split('-').map(Number); return iso(new Date(p[0], p[1] - 1, p[2] + n, 12)); };
+      const diasEntre = (a, b) => { const x = a.split('-').map(Number), y = b.split('-').map(Number); return Math.round((Date.UTC(y[0], y[1] - 1, y[2]) - Date.UTC(x[0], x[1] - 1, x[2])) / 864e5); };
+      /** Lo programado en la semana del lunes dado, de todas las semanas del Gantt: { 'PIEZA|MAQ': {pieza, maq, d:[lun..dom]} }.
+       *  Misma regla que el servidor (planSemana_): col 0 = domingo, fecha = startDate + (col − día de la semana de startDate). */
+      function programadoSemana(gantt, lunes) {
+        const dom = sumarDias(lunes, 6), out = {};
+        Object.keys(gantt || {}).forEach(code => {
+          const w = gantt[code]; if (!w || !/^\d{4}-\d{2}-\d{2}/.test(String(w.startDate || ''))) return;
+          const sd = String(w.startDate).slice(0, 10); const p = sd.split('-').map(Number); const dow = new Date(Date.UTC(p[0], p[1] - 1, p[2], 12)).getUTCDay();
+          Object.keys(w.machines || {}).forEach(m => ((w.machines[m] || {}).items || []).forEach(it => {
+            if (!it || it.isSharedCompanion) return;
+            (it.dailyQty || []).forEach((q, d) => {
+              q = num(q); if (!q) return; const f = sumarDias(sd, d - dow); if (f < lunes || f > dom) return;
+              const k = kPieza(it.part) + '|' + m; const x = out[k] || (out[k] = { pieza: it.part, maq: m, d: [0, 0, 0, 0, 0, 0, 0] });
+              x.d[diasEntre(lunes, f)] += q;
+            });
+          }));
+        });
+        return out;
+      }
+      window.inoferGanttCalc = { tasa, horasDia, horasDiaSemana, horasTurno, capDia, libreDia, programadoSemana, kPieza, U_H_POR_DEFECTO, CAP_POR_DEFECTO };
+    })();
+  </script>

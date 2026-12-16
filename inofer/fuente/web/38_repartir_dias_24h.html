@@ -10,8 +10,9 @@
       const lunesDe = s => { const d = new Date(String(s).slice(0, 10) + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
       const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
       const semanas = () => (typeof ganttWeeksData !== 'undefined' && ganttWeeksData) ? ganttWeeksData : {};
-      const tasa = it => { if (Number(it.stdRate) > 0) return Number(it.stdRate); const c = window.inoferCatBuscar ? inoferCatBuscar(String(it.part || '').trim()) : null; return c && Number(c.unitsPerHour) > 0 ? Number(c.unitsPerHour) : 0; };
+      const tasa = it => { if (window.inoferGanttCalc) return inoferGanttCalc.tasa(it); if (Number(it.stdRate) > 0) return Number(it.stdRate); const c = window.inoferCatBuscar ? inoferCatBuscar(String(it.part || '').trim()) : null; return c && Number(c.unitsPerHour) > 0 ? Number(c.unitsPerHour) : 0; };
       function horasDia(md, d) {
+        if (window.inoferGanttCalc) return inoferGanttCalc.horasDia(md, d);
         let h = 0; if (!md) return 0;
         (md.items || []).forEach(it => { if (it.isSharedCompanion) return; const u = tasa(it); if (u) h += (Number((it.dailyQty || [])[d]) || 0) / u; });
         Object.values(md.aux || {}).forEach(a => { h += Number((a || [])[d]) || 0; });
@@ -156,7 +157,7 @@
         };
         Object.assign(f, r0); f.__noPisar = true; window.renderGanttView = f;
       }
-      setInterval(() => { try { envolverGuardar(); envolverDibujo(); aviso(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P38 f#5'); } }, 1500);
+      inoferCada(1500, () => { try { envolverGuardar(); envolverDibujo(); aviso(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P38 f#5'); } }, 'P38 #1');
       window.addEventListener('DOMContentLoaded', () => setTimeout(() => { try { envolverGuardar(); envolverDibujo(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P38 f#6'); } }, 200));
       window.inoferRepartir24 = { repartirSemana, excedidas, horasDia, CAP };
     })();

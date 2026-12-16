@@ -220,6 +220,7 @@
         return null;
       }
       function horasDia(week, m, d) {
+        if (window.inoferGanttCalc) return inoferGanttCalc.horasDiaSemana(week, m, d);
         const md = week.machines[m] || {};
         let h = 0;
         (md.items || []).forEach(it => { if (!it.isSharedCompanion) h += (Number((it.dailyQty || [])[d]) || 0) / (Number(it.stdRate) || 60); });
@@ -718,6 +719,7 @@ Pedido: ${frase}`;
 
       // ---------- aumentar / reducir cantidades repartiendo en los días con capacidad ----------
       function capDia() {
+        if (window.inoferGanttCalc) return inoferGanttCalc.capDia();
         try { const c = inoferTurnosConfig(); const e = c.esquemas.find(x => x.id === c.activo) || c.esquemas[0];
           const aMin = h => { const [a, b] = String(h).split(':').map(Number); return (a || 0) * 60 + (b || 0); };
           return Math.min(24, e.turnos.reduce((s2, t) => s2 + ((((aMin(t.fin) - aMin(t.ini)) + 1440) % 1440) || 1440), 0) / 60) || 24; } catch (e) { return 24; }

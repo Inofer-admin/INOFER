@@ -55,8 +55,8 @@
         pintarEstado();
         const ta = $('autoGanttPasteArea');
         if (ta) { ta.addEventListener('change', revisar); ta.addEventListener('blur', revisar); }
-        setInterval(() => { revisar(); }, 3000);
-        setInterval(pintarEstado, 60000);
+        inoferCada(3000, () => { revisar(); }, 'P42 #1');
+        inoferCada(60000, pintarEstado, 'P42 #2', { soloVisible: true });
       }
       window.inoferAnalisis = { revisar, estado: () => dato, pintarEstado };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 400)); else setTimeout(iniciar, 400);

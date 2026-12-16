@@ -124,7 +124,7 @@
           delete o.rotura; delete o.statusAntesRotura;
         }
       }, true);
-      setInterval(() => { try { envolverGuardado(); opcionEstado(); revisarVuelta(false); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 opcionEstado'); } }, 20000);
+      inoferCada(20000, () => { try { envolverGuardado(); opcionEstado(); revisarVuelta(false); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 opcionEstado'); } }, 'P28 #1');
       function iniciar() { try { envolverGuardado(); opcionEstado(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P28 iniciar'); } }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 300)); else setTimeout(iniciar, 300);
     })();

@@ -1056,7 +1056,7 @@
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 30)); else setTimeout(iniciar, 30);
       window.addEventListener('load', () => setTimeout(iniciar, 250));
-      setInterval(() => { if (document.hidden) return; try { pintarMiMaq(); if (visible() && st.sub === 'tablero' && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#viewCalidad'))) { const h = $('calHoy'); if (h) render(); } } catch (e) { } }, 60000);
+      inoferCada(60000, () => { if (document.hidden) return; try { pintarMiMaq(); if (visible() && st.sub === 'tablero' && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#viewCalidad'))) { const h = $('calHoy'); if (h) render(); } } catch (e) { } }, 'P45 #1');
 
       window.inoferCalidad = { abrirLiberacion, estadoMaq, planDe, guardarLib, nuevaNc, abrirNc, guardarNc, etapa, buscarLote, imprimir8D, produccion, resolverRetencion, puedeVer: () => P.ver(), datos: () => Q, guardar, evaluar, abrirPlan, guardarPlan, estado: () => st, lb: () => LB, planHoja, hojaCfg, hojaDia, parsDe, descargarHojas, gruposHojas, abrirDescarga };
     })();

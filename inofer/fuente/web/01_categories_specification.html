@@ -6841,10 +6841,10 @@ ${lines}${trendNote}`;
       // Start initial cloud check and 8-second live polling
       fetchCloudRecords(true);
       let ultimaConsultaOculta = 0;
-      setInterval(() => {
+      inoferCada(8000, () => {
         if (document.hidden) { if (Date.now() - ultimaConsultaOculta < 60000) return; ultimaConsultaOculta = Date.now(); }
         fetchCloudRecords(true);
-      }, 8000);
+      }, 'P01 #1');
       document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { fetchCloudRecords(true); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P01 closeCloudModal#2'); } } });
 
       document.getElementById('copyGsCodeBtn').addEventListener('click', () => {

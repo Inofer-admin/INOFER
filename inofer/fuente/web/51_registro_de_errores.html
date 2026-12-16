@@ -33,7 +33,7 @@
         txt: `La app registró <b>${nuevos}</b> error${nuevos > 1 ? 'es' : ''} nuevo${nuevos > 1 ? 's' : ''}`,
         sub: 'Último: ' + fHora(ultimo) + ' · revisalos antes de que alguien se queje', acciones: [['errores', 'Ver']]
       }] : [])]);
-      setTimeout(revisar, 20000); setInterval(revisar, 10 * 60000);
+      setTimeout(revisar, 20000); inoferCada(10 * 60000, revisar, 'P51 #1');
 
       // ---------- agrupar ----------
       function agrupar(lista) {

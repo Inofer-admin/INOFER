@@ -208,7 +208,7 @@
           guardar(CLAVE_REP, rep);
         } finally { reportando = false; }
       }
-      setInterval(() => { reportar().catch(() => { }); }, 3 * 60000);
+      inoferCada(3 * 60000, () => { reportar().catch(() => { }); }, 'P33 #1');
       setTimeout(function primera() { if (!sesion()) { setTimeout(primera, 30000); return; } revisarAlEntrar().catch(() => { }); setTimeout(() => reportar().catch(() => { }), 20000); }, 8000);
 
       // botón en el panel de la 🔔

@@ -161,12 +161,12 @@
         else elegirMotivo(m, c => cambiarMotivo(m, c));
       });
       function repintar() { try { if (window.inoferPintarHoy) inoferPintarHoy(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P29 repintar'); } try { if ($('ctModal')) pintar(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P29 repintar#2'); } }
-      setInterval(() => {
+      inoferCada(1000, () => {
         document.querySelectorAll('[data-crono-desde]').forEach(el => {
           const s = Math.max(0, Math.floor((Date.now() - new Date(el.dataset.cronoDesde).getTime()) / 1000));
           el.textContent = (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60);
         });
-      }, 1000);
+      }, 'P29 #1');
 
       // ---------------------------------------------------------------------------------
       // 2) Cierre de turno: una fila por máquina, precargada con lo programado
@@ -431,7 +431,7 @@
       }
       window.inoferCierreTurno = abrir;
       // Botón en la Carga rápida y en Hoy
-      setInterval(() => {
+      inoferCada(1500, () => {
         try {
           const cr = $('orderSubViewRapida');
           if (cr && !$('ctBtnCR') && puede()) {
@@ -444,6 +444,6 @@
             if (h && h.parentElement) { const b = document.createElement('button'); b.type = 'button'; b.id = 'ctBtnHoy'; b.className = 'ml-2 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-black text-amber-200'; b.textContent = '📋 Cierre de turno'; b.addEventListener('click', () => abrir()); h.parentElement.appendChild(b); }
           }
         } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P29 abrir'); }
-      }, 1500);
+      }, 'P29 #2');
     })();
   </script>

@@ -79,7 +79,7 @@
         if (typeof window.switchTab === 'function' && !window.switchTab.__fact) {
           const sw = window.switchTab; const f = function () { const r = sw.apply(this, arguments); setTimeout(render, 60); return r; }; Object.assign(f, sw); f.__fact = true; window.switchTab = f;
         }
-        setInterval(render, 4000);
+        inoferCada(4000, render, 'P25 #1', { soloVisible: true });
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 300)); else setTimeout(iniciar, 300);
     })();

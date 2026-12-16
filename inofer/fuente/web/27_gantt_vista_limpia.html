@@ -258,7 +258,7 @@
           Object.assign(f, sw); f.__gt = true; window.switchTab = f;
         }
         addEventListener('resize', topBarra);
-        setInterval(() => { try { actualizar(); visibilidadFlotante(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P27 f#2'); } }, 4000);
+        inoferCada(4000, () => { try { actualizar(); visibilidadFlotante(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P27 f#2'); } }, 'P27 #1');
       }
       window.inoferGanttVista = { abrirSeccion, abrirChat, actualizar };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 400)); else setTimeout(iniciar, 400);

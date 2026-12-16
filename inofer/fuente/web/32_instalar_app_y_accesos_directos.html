@@ -55,6 +55,6 @@
       try { navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.inoferIr) window.inoferIr(e.data.inoferIr); }); } catch (e) { }
       const t = setInterval(() => { try { pintar(); if (irA()) { if (!ir) { /* listo */ } } } catch (e) { } }, 1500);
       setTimeout(() => clearInterval(t), 10 * 60 * 1000);
-      setInterval(() => { try { pintar(); } catch (e) { } }, 30000);
+      inoferCada(30000, () => { try { pintar(); } catch (e) { } }, 'P32 #1', { soloVisible: true });
     })();
   </script>

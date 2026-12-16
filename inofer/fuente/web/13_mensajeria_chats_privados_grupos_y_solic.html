@@ -325,8 +325,8 @@
         const visible = typeof inoferSession !== 'undefined' && !!inoferSession && enNube();
         ['inoferMsgBtn', 'inoferSolBtn'].forEach(id => { const b = $(id); if (b) b.classList.toggle('hidden', !visible); });
         if (!visible) return;
-        if (!t1) { refrescar(true); t1 = setInterval(() => { if (document.visibilityState === 'visible') refrescar(); }, 30000); }
-        if (!t2) t2 = setInterval(() => { if (st.abierto && st.pestana === 'chats' && st.vista === 'chat' && document.visibilityState === 'visible') leerChat(); }, 6000);
+        if (!t1) { refrescar(true); t1 = inoferCada(30000, () => { if (document.visibilityState === 'visible') refrescar(); }, 'P13 #1'); }
+        if (!t2) t2 = inoferCada(6000, () => { if (st.abierto && st.pestana === 'chats' && st.vista === 'chat' && document.visibilityState === 'visible') leerChat(); }, 'P13 #2');
       }
       if (typeof window.inoferApplyPermissions === 'function') {
         const ap = window.inoferApplyPermissions;

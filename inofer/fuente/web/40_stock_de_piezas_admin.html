@@ -26,7 +26,7 @@
         };
       }
       // si cambia el usuario del equipo y no es admin, se borra la copia local
-      setInterval(() => { if (!esAdmin()) { if (datos) { datos = null; } try { localStorage.removeItem(LKEY); } catch (e) { } } }, 5000);
+      inoferCada(5000, () => { if (!esAdmin()) { if (datos) { datos = null; } try { localStorage.removeItem(LKEY); } catch (e) { } } }, 'P40 #1');
 
       // ---------- leer el archivo (Excel o CSV) ----------
       function leerFilas(filas) {
@@ -110,7 +110,7 @@
         } catch (e) { }
       }
       document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#gtAuto, #runAutoGanttMonthBtn, #tabGanttBtn')) prefetch(); }, true);
-      setInterval(() => { const vg = $('viewGantt'); if (vg && !vg.classList.contains('hidden') && !document.hidden) prefetch(); }, 60000);
+      inoferCada(60000, () => { const vg = $('viewGantt'); if (vg && !vg.classList.contains('hidden') && !document.hidden) prefetch(); }, 'P40 #2');
 
       // ---------- pantalla del admin ----------
       let filtro = '';

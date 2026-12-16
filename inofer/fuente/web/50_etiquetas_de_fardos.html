@@ -249,7 +249,7 @@
         if (!r) { toast(`No encontré el fardo${q.n ? ' N° ' + q.n : ''} de ${q.mat || 'ese material'} (¿lo borraron?)`); return; }
         tarjeta(r.mat, r.f);
       }
-      setInterval(() => { try { resolverEscaneo(); } catch (e) { } }, 1500);
+      inoferCada(1500, () => { try { resolverEscaneo(); } catch (e) { } }, 'P50 #1');
 
       window.inoferEtiquetasFardos = Object.assign(abrir, { etiqueta, htmlHoja, urlFicha, imprimirElegidos, abrirTarjeta: (mat, id) => { const r = buscar({ mat, id }); if (r) tarjeta(r.mat, r.f); return !!r; }, resolverEscaneo });
     })();

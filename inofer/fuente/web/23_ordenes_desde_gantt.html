@@ -191,7 +191,7 @@
           const f = function () { const r = sg.apply(this, arguments); setTimeout(() => { const antes = cuenta; pintar(); if (cuenta > antes && puedeAprobar()) showToast(`📅 El Gantt cambió: hay ${cuenta} cambio${cuenta > 1 ? 's' : ''} de órdenes para revisar (Órdenes → Del Gantt)`); }, 300); return r; };
           f.__ord = true; window.saveGanttWeeks = f;
         }
-        pintar(); setInterval(() => { if (!document.hidden) pintar(); }, 5000); // con la ventana oculta no hace falta
+        pintar(); inoferCada(5000, () => { if (!document.hidden) pintar(); }, 'P23 #1'); // con la ventana oculta no hace falta
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(iniciar, 200)); else setTimeout(iniciar, 200);
     })();

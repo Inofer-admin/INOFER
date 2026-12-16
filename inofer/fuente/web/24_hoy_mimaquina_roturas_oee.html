@@ -443,7 +443,7 @@
           const ap = window.inoferApplyPermissions; const f = function () { const r = ap.apply(this, arguments); try { alIngresar(); pintarTodo(); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P24 f'); } return r; }; Object.assign(f, ap); f.__hoy = true; window.inoferApplyPermissions = f;
         }
         if (typeof window.switchTab === 'function') { const sw = window.switchTab; if (!sw.__hoy2) { const f = function () { const r = sw.apply(this, arguments); setTimeout(pintarTodo, 50); return r; }; Object.assign(f, sw); f.__hoy2 = true; window.switchTab = f; } }
-        setInterval(() => { if (!document.hidden) pintarTodo(); }, 15000);
+        inoferCada(15000, () => { if (!document.hidden) pintarTodo(); }, 'P24 #1');
         setTimeout(() => { alIngresar(); pintarTodo(); }, 1500);
         try { const mo = new MutationObserver(() => { if ($('viewMant') && !$('viewMant').classList.contains('hidden') && !$('mantRoturas')) seccionRoturas(); }); const vm = $('viewMant'); if (vm) mo.observe(vm, { childList: true }); } catch (e) { typeof inoferTapado === 'function' && inoferTapado(e, 'P24 f#2'); }
         if (typeof window.saveProductionOrders === 'function' && !window.saveProductionOrders.__hoy) { const sp = window.saveProductionOrders; const f = function () { const r = sp.apply(this, arguments); setTimeout(pintarTodo, 50); return r; }; Object.assign(f, sp); f.__hoy = true; window.saveProductionOrders = f; }

@@ -2264,6 +2264,59 @@ const nube = p => p.evaluate(async () => (await (await fetch(cloudApiUrl + '?act
       ok(r.r4 === 'parcial' && !r.gantt4 && r.aviso4 && r.falta4, 'OP que no entra: ' + JSON.stringify(r));
       ok(r.suma5 === undefined || (r.suma5 === 250 && r.r5 === 'puesta'), '+ Nueva orden no la puso en el Gantt: ' + JSON.stringify(r));
     });
+    await prueba('Reloj central y cálculos del Gantt en un solo lugar: números conocidos, todas las partes dan lo mismo, sin setInterval nuevos (16/12/2026)', async () => {
+      // regla: fuera del registro de errores, la presentación y las esperas cortas que se apagan solas, nada usa setInterval propio
+      const nativos = [];
+      fs.readdirSync(path.join(FUENTE, 'web')).filter(f => /^\d\d_.*\.html$/.test(f)).forEach(f => {
+        fs.readFileSync(path.join(FUENTE, 'web', f), 'utf8').split('\n').forEach((l, i) => { if (/(^|[^\w.$])setInterval\(/.test(l)) nativos.push(f.slice(0, 2) + ':' + (i + 1)); });
+      });
+      ok(nativos.length === 6, 'hay setInterval fuera del reloj central (usar inoferCada): ' + nativos.join(', '));
+      const r = await A.evaluate(async () => {
+        const w = ms => new Promise(res => setTimeout(res, ms));
+        const C = inoferGanttCalc, out = {};
+        // tasa: la del Gantt, si no la de la base, si no 60
+        const base = partsCatalog.find(c => Number(c.unitsPerHour) > 0);
+        out.tasa = [C.tasa({ stdRate: 120, part: 'X' }), C.tasa({ part: base.part }) === Number(base.unitsPerHour), C.tasa({ part: 'NO-EXISTE-999' })];
+        // horas del día: 120 pz a 60 u/h = 2 h; compañera no cuenta; aux CMO 5 h → 7 h
+        const md = { items: [{ part: 'A', stdRate: 60, dailyQty: [0, 120, 0, 0, 0, 0, 0] }, { part: 'B', stdRate: 60, isSharedCompanion: true, dailyQty: [0, 120, 0, 0, 0, 0, 0] }, { part: 'NO-EXISTE-999', dailyQty: [0, 30, 0, 0, 0, 0, 0] }], aux: { CMO: [0, 5, 0, 0, 0, 0, 0] } };
+        out.horas = C.horasDia(md, 1); // 2 + 0,5 (30 pz a 60 por defecto) + 5
+        // la parte 38 (tope de 24 h) da lo mismo que el módulo; antes contaba 0 h para la pieza sin u/h
+        out.h38 = window.inoferRepartir24 && inoferRepartir24.horasDia ? inoferRepartir24.horasDia(md, 1) : null;
+        out.turnos = [C.horasTurno({ ini: '06:00', fin: '14:00' }), C.horasTurno({ ini: '22:00', fin: '06:00' }), C.horasTurno({ ini: '00:00', fin: '00:00' })];
+        const orig = window.inoferTurnosConfig;
+        window.inoferTurnosConfig = () => ({ activo: 'x', esquemas: [{ id: 'x', turnos: [{ ini: '06:00', fin: '14:00' }, { ini: '14:00', fin: '22:00' }] }] });
+        out.cap16 = [C.capDia(), window.inoferRepartirTotal ? inoferRepartirTotal.capDia() : null];
+        window.inoferTurnosConfig = () => ({ activo: 'x', esquemas: [{ id: 'x', turnos: [{ ini: '06:00', fin: '06:00' }, { ini: '06:00', fin: '14:00' }] }] });
+        out.cap24 = C.capDia(); // 24 + 8 → tope 24
+        window.inoferTurnosConfig = () => { throw new Error('sin turnos'); };
+        out.capSin = C.capDia();
+        window.inoferTurnosConfig = orig;
+        // programado de la semana: la misma regla de fechas que el servidor, con semanas que arrancan domingo o lunes
+        const g = { A: { startDate: '2027-01-03', machines: { '200V': { items: [{ part: 'P-1/1', dailyQty: [0, 10, 20, 0, 0, 0, 0] }] } } },
+          B: { startDate: '2027-01-04', machines: { '200V': { items: [{ part: 'P-1', dailyQty: [0, 5, 0, 0, 0, 0, 0] }, { part: 'Q', isSharedCompanion: true, dailyQty: [0, 9, 0, 0, 0, 0, 0] }] } } },
+          C: { startDate: '2027-01-10', machines: { '200V': { items: [{ part: 'P-1', dailyQty: [0, 99, 0, 0, 0, 0, 0] }] } } } };
+        out.prog = C.programadoSemana(g, '2027-01-04');
+        // reloj
+        let n = 0, m = 0;
+        const a = inoferCada(300, () => { n++; }, 'Prueba suma');
+        const b = inoferCada(300, () => { m++; throw new Error('Prueba del reloj: tarea que falla'); }, 'Prueba falla');
+        await w(1400);
+        const est = inoferReloj.estado();
+        out.reloj = { n, m, cant: inoferReloj.cantidad(), errores: (est.find(x => x.nombre === 'Prueba falla') || {}).errores, nombres: est.filter(x => /^P\d\d /.test(x.nombre)).length, parar: inoferReloj.parar(a) && inoferReloj.parar(b) };
+        const n0 = n; await w(700); out.reloj.paro = n === n0;
+        return out;
+      });
+      ok(r.tasa[0] === 120 && r.tasa[1] === true && r.tasa[2] === 60, 'u/h: ' + JSON.stringify(r.tasa));
+      ok(Math.abs(r.horas - 7.5) < 1e-9 && r.h38 === r.horas, 'horas del día (7,5) y parte 38 igual: ' + JSON.stringify([r.horas, r.h38]));
+      ok(r.turnos.join() === '8,8,24', 'horas de turno: ' + r.turnos);
+      ok(r.cap16.join() === '16,16' && r.cap24 === 24 && r.capSin === 24, 'capacidad: ' + JSON.stringify([r.cap16, r.cap24, r.capSin]));
+      const k = r.prog['P-1|200V'];
+      ok(k && k.d.join() === '15,20,0,0,0,0,0' && !r.prog['Q|200V'], 'programado de la semana: ' + JSON.stringify(r.prog));
+      ok(r.reloj.n >= 3 && r.reloj.m >= 3 && r.reloj.errores >= 3 && r.reloj.parar && r.reloj.paro, 'reloj (corre, aísla el error, para): ' + JSON.stringify(r.reloj));
+      ok(r.reloj.cant >= 25 && r.reloj.nombres >= 25, 'las tareas de las partes no están en el reloj: ' + JSON.stringify(r.reloj));
+      // el error de prueba del reloj no debe quedar en el registro para la prueba "Sin errores"
+      await A.evaluate(() => { const C = window.__inoferErr; C.lista = C.lista.filter(x => !/Prueba del reloj/.test(x.mensaje)); Object.keys(C.porFirma).forEach(k => { if (/Prueba del reloj/.test(k)) delete C.porFirma[k]; }); });
+    });
     await prueba('Plan congelado vs real: foto del lunes, cambios al plan fuera del %, causa del desvío, pantalla e informe (16/12/2026)', async () => {
       const pedir = ruta => new Promise((res, rej) => http.get(`http://127.0.0.1:${PUERTO_NUBE}` + ruta, r => { let b = ''; r.on('data', c => b += c); r.on('end', () => res(b)); }).on('error', rej));
       const r = await A.evaluate(async () => {
